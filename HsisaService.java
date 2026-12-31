@@ -496,7 +496,7 @@ public class HsisaService extends AccessibilityService {
                 if (inter.setIntersect(r, kr)) {
                     double ratio = (double) (inter.width() * inter.height())
                             / Math.min(r.width() * r.height(), kr.width() * kr.height());
-                    if (ratio > 0.5) { overlap = true; break; }
+                    if (ratio > 0.3) { overlap = true; break; }
                 }
                 if (chatList && Math.abs(kr.centerY() - r.centerY()) < 60) { overlap = true; break; }
             }
@@ -548,6 +548,7 @@ public class HsisaService extends AccessibilityService {
         int h = getResources().getDisplayMetrics().heightPixels;
         String p = pkg();
         boolean chatList = p.contains("whatsapp") || p.contains("instagram");
+        boolean manga = p.contains("manga");
         if (node.isClickable() && node.isVisibleToUser()) {
             Rect r = new Rect(); node.getBoundsInScreen(r);
             String txt = norm(textOf(node));
@@ -555,11 +556,16 @@ public class HsisaService extends AccessibilityService {
                     || txt.contains("ملاحظ") || txt.contains("notes")
                     || txt.contains("قصتك") || txt.contains("your story")
                     || txt.equals("الكل") || txt.contains("غير مقروءه")
-                    || txt.contains("المفضله") || txt.contains("المجموعات");
+                    || txt.contains("المفضله") || txt.contains("المجموعات")
+                    || txt.contains("التحديثات") || txt.contains("مشاهده") || txt.contains("الرئيسيه");
             boolean ok;
             if (chatList) {
                 ok = r.width() > w * 0.50 && r.height() > 70 && r.height() < 300
                         && r.top > h * 0.12 && r.bottom < h * 0.92;
+            } else if (manga) {
+                ok = r.width() > w * 0.22 && r.width() < w * 0.45
+                        && r.height() > 200 && r.height() < h * 0.45
+                        && r.top > h * 0.15 && r.bottom < h * 0.95;
             } else {
                 ok = r.width() > 120 && r.height() > 90
                         && r.width() < w * 1.05 && r.height() < h * 0.65

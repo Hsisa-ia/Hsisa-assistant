@@ -367,7 +367,7 @@ public class HsisaService extends AccessibilityService {
     private String[][] appTable() {
         return new String[][]{
             {"WhatsApp", "واتساب", "وتساب", "الواتساب", "الوتساب", "واتس", "وتس", "whatsapp"},
-            {"Instagram", "انستغرام", "انستا", "الانستغرام", "انستجرام", "instagram", "insta"},
+            {"Instagram", "انستغرام", "انستقرام", "انستكرام", "انستا", "الانستغرام", "الانستقرام", "انستجرام", "instagram", "insta"},
             {"TikTok", "تيك توك", "تيكتوك", "التيك توك", "tiktok"},
             {"YouTube", "يوتيوب", "يوتوب", "اليوتيوب", "youtube"},
             {"Facebook", "فيسبوك", "فايسبوك", "الفيسبوك", "facebook"},
@@ -430,7 +430,8 @@ public class HsisaService extends AccessibilityService {
     private String clean(String s) {
         String c = norm(s).replace(" ", "");
         if (c.startsWith("ال")) c = c.substring(2);
-        return c.replace('ث','س').replace('ذ','ز').replace('ض','ظ').replace('ق','ك');
+        return c.replace('ث','س').replace('ذ','ز').replace('ض','ظ')
+                .replace('ق','ك').replace('غ','ك').replace('ج','ك');
     }
 
     private double similarity(String a, String b) {
@@ -482,7 +483,8 @@ public class HsisaService extends AccessibilityService {
         Collections.sort(found, (a, b) -> {
             Rect ra = new Rect(), rb = new Rect();
             a.getBoundsInScreen(ra); b.getBoundsInScreen(rb);
-            return (rb.width() * rb.height()) - (ra.width() * ra.height());
+            int areaA = ra.width() * ra.height(), areaB = rb.width() * rb.height();
+            return chatList ? areaB - areaA : areaA - areaB;
         });
         List<AccessibilityNodeInfo> kept = new ArrayList<>();
         for (AccessibilityNodeInfo node : found) {
@@ -494,9 +496,9 @@ public class HsisaService extends AccessibilityService {
                 if (inter.setIntersect(r, kr)) {
                     double ratio = (double) (inter.width() * inter.height())
                             / Math.min(r.width() * r.height(), kr.width() * kr.height());
-                    if (ratio > 0.3) { overlap = true; break; }
+                    if (ratio > 0.5) { overlap = true; break; }
                 }
-                if (chatList && Math.abs(kr.centerY() - r.centerY()) < 70) { overlap = true; break; }
+                if (chatList && Math.abs(kr.centerY() - r.centerY()) < 60) { overlap = true; break; }
             }
             if (!overlap) kept.add(node);
         }
@@ -556,12 +558,12 @@ public class HsisaService extends AccessibilityService {
                     || txt.contains("المفضله") || txt.contains("المجموعات");
             boolean ok;
             if (chatList) {
-                ok = r.width() > w * 0.65 && r.height() > 90 && r.height() < 300
-                        && r.top > h * 0.18 && r.bottom < h * 0.90;
+                ok = r.width() > w * 0.50 && r.height() > 70 && r.height() < 300
+                        && r.top > h * 0.12 && r.bottom < h * 0.92;
             } else {
-                ok = r.width() > 140 && r.height() > 100
-                        && r.width() < w * 1.05 && r.height() < h * 0.45
-                        && r.top > h * 0.05 && r.bottom < h * 0.92;
+                ok = r.width() > 120 && r.height() > 90
+                        && r.width() < w * 1.05 && r.height() < h * 0.65
+                        && r.top > h * 0.04 && r.bottom < h * 0.95;
             }
             if (!bad && ok) out.add(node);
         }

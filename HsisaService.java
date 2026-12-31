@@ -19,7 +19,7 @@ public class HsisaService extends AccessibilityService {
     private WindowManager wm;
     private Button mic;
     private SpeechRecognizer sr;
-    private boolean always = false, autoTikTok = false;
+    private boolean always = false, autoTikTok = false, forceOnce = false, executed = false;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final List<View> badges = new ArrayList<>();
     private final List<AccessibilityNodeInfo> numbered = new ArrayList<>();
@@ -34,7 +34,11 @@ public class HsisaService extends AccessibilityService {
                 170, 170, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT);
         p.gravity = Gravity.BOTTOM | Gravity.END; p.x = 30; p.y = 260;
-        mic.setOnClickListener(v -> { if (always) stopAlways(); else startAlways(); });
+        mic.setOnClickListener(v -> {
+            if (!always) startAlways();
+            else if (musicPlaying()) { forceOnce = true; listenOnce(); }
+            else stopAlways();
+        });
         wm.addView(mic, p);
         handler.postDelayed(this::startAlways, 1000);
     }
@@ -73,41 +77,73 @@ public class HsisaService extends AccessibilityService {
         } catch (Exception ignored) {}
     }
 
-    private void listenOnce() {
-        if (!always) return;
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) { toast("الميكرو ما خدامش"); return; }
-        if (sr != null) sr.destroy();
+    private boolean isCompleteCommand(String text) {
+        String n = norm(text);
+        if (n.equals("طلع") || n.equals("نزل") || n.equals("رجع") || n.equals("خرج")
+                || n.equals("ارقام") || n.equals("رقم") || n.equals("ريلز")
+                || n.equals("رسائل") || n.equals("هبط") || n.equals("صيفط")) return true;
+        if (n.contains("دخل عند") && numberIn(n) > 0) return true;
+        if (n.contains("رسائل") || n.contains("ريلز")) return true;
+        String app = stripVerb(n);
+        return !app.equals(n) && isKnownApp(app);
+    }
+
+    private void createRecognizer() {
         sr = SpeechRecognizer.createSpeechRecognizer(this);
         sr.setRecognitionListener(new RecognitionListener() {
             public void onResults(Bundle b) {
+                if (!executed) {
+                    ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                    if (r != null && !r.isEmpty()) { toast(r.get(0)); run(r.get(0)); }
+                }
+                restart(50);
+            }
+            public void onPartialResults(Bundle b) {
+                if (executed) return;
                 ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-                if (r != null && !r.isEmpty()) { toast(r.get(0)); run(r.get(0)); }
-                restart(150);
+                if (r == null || r.isEmpty()) return;
+                if (isCompleteCommand(r.get(0))) {
+                    executed = true;
+                    toast(r.get(0));
+                    run(r.get(0));
+                    if (sr != null) sr.cancel();
+                    restart(300);
+                }
             }
             public void onError(int e) {
                 if (e == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS)
                     toast("عطي صلاحية الميكرو لـ Hsisa");
-                restart(musicPlaying() ? 2500 : 250);
+                restart(50);
             }
-            public void onReadyForSpeech(Bundle b) {}
+            public void onReadyForSpeech(Bundle b) { executed = false; }
             public void onBeginningOfSpeech() {}
             public void onRmsChanged(float v) {}
             public void onBufferReceived(byte[] b) {}
             public void onEndOfSpeech() {}
-            public void onPartialResults(Bundle b) {}
             public void onEvent(int e, Bundle b) {}
         });
+    }
+
+    private void listenOnce() {
+        if (!always) return;
+        if (musicPlaying() && !forceOnce) {
+            handler.postDelayed(this::listenOnce, 2000);
+            return;
+        }
+        forceOnce = false;
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) { toast("الميكرو ما خدامش"); return; }
+        if (sr == null) createRecognizer();
         Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar-MA");
         i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
         i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
-        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 3000L);
-        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 3000L);
-        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1500L);
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L);
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L);
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 800L);
         muteBeep(true);
-        try { sr.startListening(i); } catch (Exception e) { restart(800); }
-        handler.postDelayed(() -> muteBeep(false), 600);
+        try { sr.startListening(i); } catch (Exception e) { restart(300); }
+        handler.postDelayed(() -> muteBeep(false), 400);
     }
 
     private void restart(long d) {
@@ -176,8 +212,8 @@ public class HsisaService extends AccessibilityService {
 
         if (n.contains("ريلز")) { goReels(); return; }
         if (n.contains("رسائل") || n.contains("ميساج") || n.contains("ميساجات")) {
-            if (!clickWords("direct", "messages", "messenger", "الرسائل", "محادثات", "chats"))
-                tapAt(0.50f, 0.955f);
+            if (!clickWords("direct", "messages", "messenger", "الرسائل"))
+                tapAt(0.50f, 0.935f);
             return;
         }
         if (n.contains("سير الحلقات")) { clickWords("episodes", "الحلقات", "حلقات"); return; }
@@ -260,7 +296,7 @@ public class HsisaService extends AccessibilityService {
 
     private void goReels() {
         if (clickWords("reels", "ريلز")) return;
-        tapAt(0.30f, 0.955f);
+        tapAt(0.30f, 0.935f);
     }
 
     private void tapAt(float fx, float fy) {
@@ -447,6 +483,16 @@ public class HsisaService extends AccessibilityService {
         }
     }
 
+    private String textOf(AccessibilityNodeInfo node) {
+        if (node == null) return "";
+        StringBuilder sb = new StringBuilder();
+        if (node.getText() != null) sb.append(node.getText()).append(' ');
+        if (node.getContentDescription() != null) sb.append(node.getContentDescription()).append(' ');
+        for (int i = 0; i < node.getChildCount() && sb.length() < 200; i++)
+            sb.append(textOf(node.getChild(i)));
+        return sb.toString();
+    }
+
     private void collect(AccessibilityNodeInfo node, List<AccessibilityNodeInfo> out) {
         if (node == null) return;
         int w = getResources().getDisplayMetrics().widthPixels;
@@ -457,7 +503,13 @@ public class HsisaService extends AccessibilityService {
         float widthLimit = p.contains("instagram") ? 0.55f : 0.75f;
         if (node.isClickable() && node.isVisibleToUser()) {
             Rect r = new Rect(); node.getBoundsInScreen(r);
-            if (r.width() > w * widthLimit && r.height() > 70 && r.height() < h * 0.22
+            String txt = norm(textOf(node));
+            boolean bad = txt.contains("مؤرشف") || txt.contains("archived")
+                    || txt.contains("ملاحظ") || txt.contains("notes")
+                    || txt.contains("قصتك") || txt.contains("your story")
+                    || txt.contains("بحث") || txt.trim().equals("search");
+            if (!bad && !txt.trim().isEmpty()
+                    && r.width() > w * widthLimit && r.height() > 100 && r.height() < h * 0.22
                     && r.top > h * topLimit && r.bottom < h * 0.92) out.add(node);
         }
         for (int i = 0; i < node.getChildCount(); i++) collect(node.getChild(i), out);

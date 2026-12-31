@@ -81,7 +81,7 @@ public class HsisaService extends AccessibilityService {
         String n = norm(text);
         if (n.equals("طلع") || n.equals("نزل") || n.equals("رجع") || n.equals("خرج")
                 || n.equals("ارقام") || n.equals("رقم") || n.equals("ريلز")
-                || n.equals("رسائل") || n.equals("هبط") || n.equals("صيفط")) return true;
+                || n.equals("رسائل") || n.equals("هبط")) return true;
         if (n.contains("دخل عند") && numberIn(n) > 0) return true;
         if (n.contains("رسائل") || n.contains("ريلز")) return true;
         String app = stripVerb(n);
@@ -263,7 +263,7 @@ public class HsisaService extends AccessibilityService {
                 msg = t.substring(t.indexOf(' ', t.indexOf(' ') + 1) + 1);
             else msg = t.substring(t.indexOf(' ') + 1);
             type(msg);
-            handler.postDelayed(this::send, 1300);
+            handler.postDelayed(this::send, 2000);
             return;
         }
 
@@ -498,7 +498,7 @@ public class HsisaService extends AccessibilityService {
         int w = getResources().getDisplayMetrics().widthPixels;
         int h = getResources().getDisplayMetrics().heightPixels;
         String p = pkg();
-        float topLimit = p.contains("whatsapp") ? 0.30f
+        float topLimit = p.contains("whatsapp") ? 0.19f
                 : p.contains("instagram") ? 0.12f : 0.08f;
         float widthLimit = p.contains("instagram") ? 0.55f : 0.75f;
         if (node.isClickable() && node.isVisibleToUser()) {
@@ -510,7 +510,7 @@ public class HsisaService extends AccessibilityService {
                     || txt.contains("بحث") || txt.trim().equals("search");
             if (!bad && !txt.trim().isEmpty()
                     && r.width() > w * widthLimit && r.height() > 100 && r.height() < h * 0.22
-                    && r.top > h * topLimit && r.bottom < h * 0.92) out.add(node);
+                    && r.top > h * topLimit && r.bottom < h * 0.90) out.add(node);
         }
         for (int i = 0; i < node.getChildCount(); i++) collect(node.getChild(i), out);
     }
@@ -639,7 +639,7 @@ public class HsisaService extends AccessibilityService {
                 cm.setPrimaryClip(ClipData.newPlainText("hsisa", text));
                 e.performAction(AccessibilityNodeInfo.ACTION_PASTE);
             }
-        }, 500);
+        }, 700);
     }
 
     private void send() {

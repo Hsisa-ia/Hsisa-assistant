@@ -36,6 +36,7 @@ public class HsisaService extends AccessibilityService {
         p.gravity = Gravity.BOTTOM | Gravity.END; p.x = 30; p.y = 260;
         mic.setOnClickListener(v -> { if (always) stopAlways(); else startAlways(); });
         wm.addView(mic, p);
+        handler.postDelayed(this::startAlways, 1000);
     }
 
     private void setMicColor(boolean on) {
@@ -45,7 +46,10 @@ public class HsisaService extends AccessibilityService {
         mic.setBackground(bg);
     }
 
-    private void startAlways() { always = true; setMicColor(true); toast("كنسمعك ديما، غير هضر"); listenOnce(); }
+    private void startAlways() {
+        if (always) return;
+        always = true; setMicColor(true); toast("كنسمعك ديما، غير هضر"); listenOnce();
+    }
 
     private void stopAlways() {
         always = false; autoTikTok = false; setMicColor(false);
@@ -73,17 +77,18 @@ public class HsisaService extends AccessibilityService {
         if (!always) return;
         if (!SpeechRecognizer.isRecognitionAvailable(this)) { toast("الميكرو ما خدامش"); return; }
         if (sr != null) sr.destroy();
-        if (Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(this))
-            sr = SpeechRecognizer.createOnDeviceSpeechRecognizer(this);
-        else
-            sr = SpeechRecognizer.createSpeechRecognizer(this);
+        sr = SpeechRecognizer.createSpeechRecognizer(this);
         sr.setRecognitionListener(new RecognitionListener() {
             public void onResults(Bundle b) {
                 ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                 if (r != null && !r.isEmpty()) { toast(r.get(0)); run(r.get(0)); }
                 restart(150);
             }
-            public void onError(int e) { restart(musicPlaying() ? 2500 : 250); }
+            public void onError(int e) {
+                if (e == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS)
+                    toast("عطي صلاحية الميكرو لـ Hsisa");
+                restart(musicPlaying() ? 2500 : 250);
+            }
             public void onReadyForSpeech(Bundle b) {}
             public void onBeginningOfSpeech() {}
             public void onRmsChanged(float v) {}

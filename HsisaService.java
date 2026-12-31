@@ -94,7 +94,7 @@ public class HsisaService extends AccessibilityService {
 
     private String pkg() {
         AccessibilityNodeInfo r = getRootInActiveWindow();
-        return r == null || r.getPackageName() == null ? "" : r.getPackageName().toString();
+        return r == null || r.getPackageName() == null ? "" : r.getPackageName().toString().toLowerCase();
     }
 
     public void run(String text) {
@@ -104,14 +104,47 @@ public class HsisaService extends AccessibilityService {
 
         if (n.contains("خرج من هاد التطبيق") || n.equals("خرج")) { clearBadges(); performGlobalAction(GLOBAL_ACTION_HOME); return; }
         if (n.contains("رجع لور") || n.equals("رجع")) { clearBadges(); performGlobalAction(GLOBAL_ACTION_BACK); return; }
-        if (n.contains("سير ريلز") || n.contains("سير الريلز") || n.equals("ريلز")) { clickWords("reels", "ريلز"); return; }
+
+        if (n.contains("مشروع جديد")) { clickWords("new project", "مشروع جديد", "new"); return; }
+        if (n.contains("زيد فيديو") || n.contains("زيد تصويره") || n.contains("زيد صوره")) {
+            clickWords("add", "إضافة", "videos", "photos", "فيديو"); return;
+        }
+        if (n.equals("قص") || n.contains("قص هنا")) { clickWords("split", "تقسيم", "قص"); return; }
+        if (n.contains("زيد نص") || n.equals("نص")) { clickWords("text", "نص", "add text"); return; }
+        if (n.contains("زيد موسيقي") || n.contains("زيد موسيقى") || n.equals("موسيقي")) {
+            clickWords("audio", "music", "sounds", "الصوت", "موسيقى"); return;
+        }
+        if (n.contains("زيد صوت")) { clickWords("audio", "voiceover", "الصوت", "تسجيل"); return; }
+        if (n.contains("ملصقات") || n.contains("ستيكر")) { clickWords("stickers", "ملصقات"); return; }
+        if (n.contains("تاثيرات") || n.contains("تأثيرات")) { clickWords("effects", "تأثيرات"); return; }
+        if (n.contains("انتقال")) { clickWords("transition", "انتقال"); return; }
+        if (n.contains("سرعه") || n.contains("سرعة")) { clickWords("speed", "السرعة"); return; }
+        if (n.contains("حركه") || n.contains("انيميشن")) { clickWords("animation", "حركة"); return; }
+        if (n.contains("فلتر")) { clickWords("filter", "فلاتر", "adjust"); return; }
+        if (n.contains("حفظ") || n.contains("تصدير") || n.contains("خرج الفيديو")) {
+            clickWords("export", "تصدير", "حفظ", "save"); return;
+        }
+        if (n.equals("شغل") || n.equals("وقف")) { clickWords("play", "pause", "تشغيل"); return; }
+
+        if (n.contains("ريلز")) { clickWords("reels", "ريلز"); return; }
         if (n.contains("سير ميساج") || n.contains("سير الرسائل") || n.contains("سير الميساجات")) {
-            clickWords("direct", "messages", "messenger", "الرسائل", "محادثات"); return;
+            clickWords("direct", "messages", "messenger", "الرسائل", "محادثات", "chats"); return;
         }
         if (n.contains("سير الحلقات")) { clickWords("episodes", "الحلقات", "حلقات"); return; }
         if (n.contains("سير الفصول")) { clickWords("chapters", "الفصول", "فصول"); return; }
+        if (n.contains("سير فيديو") || n.contains("سير الفيديو")) { clickWords("watch", "video", "فيديو", "مشاهدة"); return; }
+
         if (n.contains("صوني") && n.contains("كاميرا")) { clickWords("video call", "مكالمة فيديو", "video"); return; }
         if (n.contains("صوني")) { clickWords("voice call", "مكالمة صوتية", "call", "اتصال"); return; }
+
+        if (n.contains("طلق ستريم") || n.contains("بدا ستريم")) {
+            clickWords("go live", "stream", "بث مباشر", "بدء البث"); return;
+        }
+        if (n.contains("دخل فويس") || n.contains("سير فويس")) {
+            clickWords("voice", "صوتي", "voice channel"); return;
+        }
+        if (n.contains("صاوب روم") || n.contains("دير روم")) { makeRoom(n.contains("اوفلاين") || n.contains("اوف لاين")); return; }
+
         if (n.contains("طلع بوحدك")) { autoTikTok = true; toast("غادي يطلع بوحدو"); handler.postDelayed(this::autoSwipe, 15000); return; }
         if (n.contains("وقف الطلوع")) { autoTikTok = false; toast("وقفت الطلوع"); return; }
         if (n.equals("طلع")) { swipeUp(); return; }
@@ -123,6 +156,17 @@ public class HsisaService extends AccessibilityService {
             clickWords(n.substring(n.lastIndexOf(' ') + 1)); return;
         }
 
+        if (n.startsWith("نسخ ") || n.startsWith("نزل ملف ") || n.startsWith("حذف ")) {
+            int num = numberOf(n.substring(n.lastIndexOf(' ') + 1));
+            if (num > 0) {
+                if (numbered.isEmpty()) showNumbers();
+                longClickNumber(num);
+                String action = n.startsWith("نسخ") ? "copy" : n.startsWith("حذف") ? "delete" : "extract";
+                handler.postDelayed(() -> clickWords(action, "نسخ", "حذف", "استخراج", "فك الضغط"), 800);
+                return;
+            }
+        }
+
         if (n.startsWith("صيفط ليه ") || n.startsWith("صيفطلو ") || n.startsWith("صيفط ليها ")) {
             String msg = n.startsWith("صيفطلو ") ? t.substring(7)
                     : t.substring(t.indexOf(' ', t.indexOf(' ') + 1) + 1);
@@ -132,7 +176,7 @@ public class HsisaService extends AccessibilityService {
         }
 
         if (n.equals("رقم") || n.equals("ارقام") || n.equals("الأرقام")) { showNumbers(); return; }
-        String[] prefixes = {"دخل عند ", "ادخل عند ", "سير عند ", "مشي عند ", "برك على رقم ", "دخل لرقم ", "رقم "};
+        String[] prefixes = {"دخل عند ", "ادخل عند ", "سير عند ", "مشي عند ", "برك على رقم ", "دخل لرقم ", "دخل ", "ادخل ", "رقم "};
         for (String prefix : prefixes) {
             if (n.startsWith(prefix)) {
                 int num = numberOf(n.substring(prefix.length()).trim());
@@ -144,9 +188,12 @@ public class HsisaService extends AccessibilityService {
         if (n.equals("صيفط") || n.equals("ارسال")) { send(); return; }
         if (n.equals("ساليت")) { clearBadges(); performGlobalAction(GLOBAL_ACTION_BACK); return; }
         if (n.contains("يوتيوب") && n.contains("قلب")) { youtube(afterAla(t)); return; }
-        if (n.startsWith("قلب على ") || n.startsWith("قلب فغوغل على ")) {
+        if (n.startsWith("قلب على ") || n.startsWith("قلب فغوغل على ") || n.startsWith("قلب ليا على ")) {
             String q = afterAla(t);
-            if (pkg().contains("youtube")) typeSearch(q); else google(q);
+            String p = pkg();
+            if (p.contains("youtube") || p.contains("vending") || p.contains("snaptube")
+                    || p.contains("chrome") || p.contains("via") || p.contains("discord")) typeSearch(q);
+            else google(q);
             return;
         }
         if (n.startsWith("كتب ")) { type(t.substring(4)); return; }
@@ -156,6 +203,39 @@ public class HsisaService extends AccessibilityService {
         if (!app.equals(n) || isKnownApp(app)) { openApp(alias(app)); return; }
     }
 
+    private void makeRoom(boolean offline) {
+        clickWords("create room", "إنشاء غرفة", "انشاء غرفه", "create", "إنشاء");
+        handler.postDelayed(() -> {
+            if (offline) clickWords("offline", "غير متصل", "اوفلاين");
+            else clickWords("online", "متصل", "اونلاين");
+            handler.postDelayed(() -> {
+                String[] names = {"محمد", "سارة", "حسيسة", "حسام", "طه"};
+                for (int i = 0; i < names.length; i++) {
+                    final String name = names[i];
+                    handler.postDelayed(() -> {
+                        AccessibilityNodeInfo edit = findEmptyEditable(getRootInActiveWindow());
+                        if (edit != null) {
+                            Bundle args = new Bundle();
+                            args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, name);
+                            edit.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args);
+                        }
+                    }, i * 500L);
+                }
+            }, 1000);
+        }, 1000);
+    }
+
+    private AccessibilityNodeInfo findEmptyEditable(AccessibilityNodeInfo node) {
+        if (node == null) return null;
+        if (node.isEditable() && node.isVisibleToUser()
+                && (node.getText() == null || node.getText().length() == 0)) return node;
+        for (int i = 0; i < node.getChildCount(); i++) {
+            AccessibilityNodeInfo f = findEmptyEditable(node.getChild(i));
+            if (f != null) return f;
+        }
+        return null;
+    }
+
     private String stripVerb(String n) {
         String[] verbs = {"ادخل ل", "ادخل ", "دخل ل", "دخل ", "افتح ", "فتح ", "حل ", "سير ل", "سير ", "مشي ل", "مشي ", "روح ل", "روح "};
         for (String v : verbs) if (n.startsWith(v)) return n.substring(v.length()).trim();
@@ -163,7 +243,6 @@ public class HsisaService extends AccessibilityService {
     }
 
     private boolean isKnownApp(String n) { return !alias(n).equals(n); }
-
     private String afterAla(String t) { int i = t.indexOf("على "); return i < 0 ? t : t.substring(i + 4); }
 
     private String alias(String name) {
@@ -196,7 +275,8 @@ public class HsisaService extends AccessibilityService {
             {"Oxide", "اوكسيد", "اكسيد", "oxide"},
             {"Shareit", "شير ات", "شيريت", "shareit"},
             {"Lark Player", "لارك بلاير", "لارك", "lark player"},
-            {"Play Games", "بلاي غيمز", "بلاي جيمز", "play games"}
+            {"Play Games", "بلاي غيمز", "بلاي جيمز", "play games"},
+            {"من المحتال", "من المحتال", "المحتال"}
         };
         String clean = clean(name);
         String best = null; double bestScore = 0.72;
@@ -252,7 +332,10 @@ public class HsisaService extends AccessibilityService {
 
     private void showNumbers() {
         clearBadges(); numbered.clear();
-        int limit = pkg().contains("youtube") ? 3 : 40;
+        String p = pkg();
+        int limit = p.contains("youtube") ? 3
+                : (p.contains("slayer") || p.contains("witcher") || p.contains("anime")) ? 12
+                : p.contains("manga") ? 9 : 40;
         collect(getRootInActiveWindow(), limit);
         for (int i = 0; i < numbered.size(); i++) {
             Rect r = new Rect(); numbered.get(i).getBoundsInScreen(r);
@@ -263,13 +346,13 @@ public class HsisaService extends AccessibilityService {
             GradientDrawable c = new GradientDrawable();
             c.setShape(GradientDrawable.OVAL); c.setColor(Color.rgb(211,47,47)); c.setStroke(4, Color.WHITE);
             badge.setBackground(c);
-            WindowManager.LayoutParams p = new WindowManager.LayoutParams(95, 95,
+            WindowManager.LayoutParams lp = new WindowManager.LayoutParams(95, 95,
                     WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
                     PixelFormat.TRANSLUCENT);
-            p.gravity = Gravity.TOP | Gravity.START;
-            p.x = Math.max(0, r.centerX() - 47); p.y = Math.max(0, r.centerY() - 47);
-            wm.addView(badge, p); badges.add(badge);
+            lp.gravity = Gravity.TOP | Gravity.START;
+            lp.x = Math.max(0, r.centerX() - 47); lp.y = Math.max(0, r.centerY() - 47);
+            wm.addView(badge, lp); badges.add(badge);
         }
     }
 
@@ -287,6 +370,14 @@ public class HsisaService extends AccessibilityService {
         AccessibilityNodeInfo node = numbered.get(num - 1);
         while (node != null && !node.isClickable()) node = node.getParent();
         if (node != null) node.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+        clearBadges(); numbered.clear();
+    }
+
+    private void longClickNumber(int num) {
+        if (num < 1 || num > numbered.size()) { toast("قول رقم أولا"); return; }
+        AccessibilityNodeInfo node = numbered.get(num - 1);
+        while (node != null && !node.isLongClickable() && !node.isClickable()) node = node.getParent();
+        if (node != null) node.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK);
         clearBadges(); numbered.clear();
     }
 
@@ -321,7 +412,7 @@ public class HsisaService extends AccessibilityService {
         float value = max > 10000 ? minute * 60000f : minute * 60f;
         Bundle args = new Bundle();
         args.putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, Math.min(value, max));
-        bar.performAction(AccessibilityNodeInfo.ACTION_SET_PROGRESS, args);
+        bar.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.getId(), args);
     }
 
     private AccessibilityNodeInfo findSeek(AccessibilityNodeInfo node) {
@@ -360,7 +451,7 @@ public class HsisaService extends AccessibilityService {
     }
 
     private void typeSearch(String q) {
-        clickWords("search", "بحث");
+        clickWords("search", "بحث", "search apps");
         handler.postDelayed(() -> { type(q); handler.postDelayed(this::pressEnter, 500); }, 700);
     }
 

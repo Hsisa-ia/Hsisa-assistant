@@ -11,7 +11,10 @@ jobs:
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.9' }
-      - run: unzip -o Hsisa.zip
+      - run: |
+          unzip -o Hsisa.zip
+          find Hsisa -name MainActivity.java -exec cp -f MainActivity.java {} \;
+          find Hsisa -name HsisaService.java -exec cp -f HsisaService.java {} \;
       - run: gradle -p Hsisa assembleDebug
       - uses: actions/upload-artifact@v4
         with:

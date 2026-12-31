@@ -23,6 +23,7 @@ public class HsisaService extends AccessibilityService {
     private boolean numbersShown = false;
     private long lastNumbersAt = 0;
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable listenRunnable = this::listenOnce;
     private final List<View> badges = new ArrayList<>();
     private final List<AccessibilityNodeInfo> numbered = new ArrayList<>();
 
@@ -59,7 +60,7 @@ public class HsisaService extends AccessibilityService {
 
     private void stopAlways() {
         always = false; autoTikTok = false; setMicColor(false);
-        handler.removeCallbacksAndMessages(null);
+        handler.removeCallbacks(listenRunnable);
         if (sr != null) { sr.cancel(); sr.destroy(); sr = null; }
         toast("طفيت السماع");
     }
@@ -81,6 +82,7 @@ public class HsisaService extends AccessibilityService {
 
     private boolean isCompleteCommand(String text) {
         String n = norm(text);
+        if (n.contains("حيدهم") || n.contains("حيد الارقام") || n.contains("مسح الارقام")) return true;
         if (n.contains("ارقام") || n.contains("خرج") || n.contains("رجع")
                 || n.contains("رسائل") || n.contains("ريلز")) return true;
         if (n.equals("طلع") || n.equals("نزل") || n.equals("رقم") || n.equals("هبط")) return true;
@@ -128,7 +130,8 @@ public class HsisaService extends AccessibilityService {
     private void listenOnce() {
         if (!always) return;
         if (musicPlaying() && !forceOnce) {
-            handler.postDelayed(this::listenOnce, 2000);
+            handler.removeCallbacks(listenRunnable);
+            handler.postDelayed(listenRunnable, 2000);
             return;
         }
         forceOnce = false;
@@ -149,8 +152,8 @@ public class HsisaService extends AccessibilityService {
 
     private void restart(long d) {
         if (!always) return;
-        handler.removeCallbacksAndMessages(null);
-        handler.postDelayed(this::listenOnce, d);
+        handler.removeCallbacks(listenRunnable);
+        handler.postDelayed(listenRunnable, d);
         if (autoTikTok) handler.postDelayed(this::autoSwipe, 15000);
     }
 
@@ -195,6 +198,10 @@ public class HsisaService extends AccessibilityService {
             }
         }
 
+        if (n.contains("حيدهم") || n.contains("حيد الارقام") || n.contains("مسح الارقام")
+                || n.contains("خفي الارقام") || n.contains("حيد رقم")) {
+            clearBadges(); numbered.clear(); toast("حيدت الأرقام"); return;
+        }
         if (n.contains("ارقام")) { showNumbers(); return; }
         if (n.contains("خرج") && !n.contains("خرج الفيديو")) {
             clearBadges(); performGlobalAction(GLOBAL_ACTION_HOME); return;
@@ -518,7 +525,7 @@ public class HsisaService extends AccessibilityService {
                     PixelFormat.TRANSLUCENT);
             lp.gravity = Gravity.TOP | Gravity.START;
             lp.x = chatList ? 10 : Math.max(0, r.left + 5);
-            lp.y = Math.max(0, r.top + 5);
+            lp.y = Math.max(0, r.centerY() - 47);
             wm.addView(badge, lp); badges.add(badge);
         }
     }
@@ -782,8 +789,7 @@ public class HsisaService extends AccessibilityService {
         String[] alt = {"واحدة","اثنان","ثلاثة","أربعة","خمسة","ستة","سبعة","ثمانية","تسعة","عشرة",
                 "أحد عشر","اثنا عشر","ثلاثة عشر","أربعة عشر","خمسة عشر","ستة عشر","سبعة عشر","ثمانية عشر","تسعة عشر","عشرون",
                 "تلاته","تلاتة","ثلاث","اربع","خمس","ست","سبع","ثمان","تسع","عشر"};
-        String fixed = norm(s);
-        for (String part : fixed.split(" ")) {
+        for (String part : norm(s).split(" ")) {
             for (int i = 0; i < words.length; i++)
                 if (part.equals(words[i])) return i + 1;
             for (int i = 0; i < alt.length; i++)

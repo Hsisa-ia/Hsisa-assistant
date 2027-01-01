@@ -101,7 +101,8 @@ public class HsisaService extends AccessibilityService {
     private void startAlways() {
         if (always) return;
         always = true; setMicColor(true);
-        startWhisper();
+        toast("كنسمعك، غير هضر");
+        listenOnce(); // سمع Google: خفيف، بلا تحميل
     }
 
     private void stopAlways() {
@@ -222,6 +223,7 @@ public class HsisaService extends AccessibilityService {
         String shortName = clean(stripped);
         String noType = clean(stripped.replaceFirst("^(سيرفر|فويس) ", ""));
         int num = numberIn(n);
+        String nowPkg = pkg();
         String bestLine = null; double bestScore = 0.59; boolean bestIsElement = false;
         for (String line : saved.split("\n")) {
             String[] parts = line.split("\\|", 3);
@@ -229,7 +231,7 @@ public class HsisaService extends AccessibilityService {
             boolean isElement = parts[1].equals("ELEMENT");
             boolean isButton = isElement || parts[1].equals("TAP");
             if (parts[1].equals("TAP") && !tapAllowedHere(parts[2])) continue;
-            if (isElement && !sameAppFamily(parts[2].split(",", 2)[0], pkg())) continue;
+            if (isElement && !sameAppFamily(parts[2].split(",", 2)[0], nowPkg)) continue;
             String name = clean(stripFillers(norm(parts[0])));
             if (name.isEmpty()) continue;
             double score;
@@ -237,7 +239,7 @@ public class HsisaService extends AccessibilityService {
             else if (num > 0 && name.equals(String.valueOf(num))) score = 1.0;
             else if (num > 0 && name.endsWith(String.valueOf(num)) && shortName.length() > 1
                     && name.startsWith(shortName.replaceAll("[0-9]", ""))) score = 1.0;
-            else if (isButton) score = similarity(name, shortName);
+            else if (isButton) continue; // سمية قريبة ما كتكفيش
             else if (sentence.contains(name)) score = 0.95;
             else score = similarity(name, shortName);
             if (score > bestScore || (score == bestScore && isElement && !bestIsElement)) {
@@ -328,19 +330,7 @@ public class HsisaService extends AccessibilityService {
                 }
                 restart(50);
             }
-            public void onPartialResults(Bundle b) {
-                if (executed || naming) return;
-                ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-                if (r == null) return;
-                for (String alt : r) {
-                    if (isCompleteCommand(alt)) {
-                        pendingText = alt;
-                        handler.removeCallbacks(pendingRun);
-                        handler.postDelayed(pendingRun, 1300);
-                        break;
-                    }
-                }
-            }
+            public void onPartialResults(Bundle b) {}
             public void onError(int e) {
                 if (e == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS)
                     toast("عطي صلاحية الميكرو لـ Hsisa");
@@ -369,9 +359,9 @@ public class HsisaService extends AccessibilityService {
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar-MA");
         i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5);
-        i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
-        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 900L);
-        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 900L);
+        i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false);
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L);
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L);
         i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 500L);
         muteBeep(true);
         try { sr.startListening(i); } catch (Exception e) { restart(300); }
@@ -382,7 +372,7 @@ public class HsisaService extends AccessibilityService {
                 sr.cancel();
                 restart(100);
             }
-        }, 12000);
+        }, 20000);
     }
 
     private void restart(long d) {
@@ -969,9 +959,22 @@ public class HsisaService extends AccessibilityService {
     }
 
     private AccessibilityNodeInfo findElement(String label, boolean dup,
-                                              String above, String below) {
+                                              String above, String below,
+                                              float fx, float fy) {
         List<AccessibilityNodeInfo> all = new ArrayList<>();
         collectElements(appRoot(), norm(label), all);
+        if (all.isEmpty()) {
+            // السمية تبدلات شوية (مثلا زاد ليها "متصل الآن")
+            String wanted = norm(label);
+            if (wanted.length() >= 3) {
+                List<AccessibilityNodeInfo> labels = new ArrayList<>();
+                collectLabels(appRoot(), labels);
+                for (AccessibilityNodeInfo node : labels) {
+                    String l = norm(nodeLabel(node));
+                    if (l.startsWith(wanted + ",")) all.add(node);
+                }
+            }
+        }
         if (all.isEmpty()) return null;
         if (!dup && all.size() == 1) return all.get(0);
         AccessibilityNodeInfo best = null; int bestScore = 0; boolean tie = false;
@@ -982,7 +985,8 @@ public class HsisaService extends AccessibilityService {
             if (score > bestScore) { best = node; bestScore = score; tie = false; }
             else if (score == bestScore && score > 0) tie = true;
         }
-        return tie ? null : best;
+        if (best != null && !tie) return best;
+        return null; // جوج وما متأكدش: ما يبرك على والو
     }
 
     private String enc(String s) {
@@ -1001,7 +1005,9 @@ public class HsisaService extends AccessibilityService {
         if (p.length < 2) return null;
         boolean isNew = p.length >= 7;
         return findElement(dec(p[1]), isNew && p[4].equals("1"),
-                isNew ? dec(p[5]) : "", isNew ? dec(p[6]) : "");
+                isNew ? dec(p[5]) : "", isNew ? dec(p[6]) : "",
+                p.length > 3 ? Float.parseFloat(p[2]) : 0.5f,
+                p.length > 3 ? Float.parseFloat(p[3]) : 0.5f);
     }
 
     private void clickNode(AccessibilityNodeInfo node) {

@@ -5,8 +5,10 @@ import android.content.*;
 import android.content.pm.*;
 import android.graphics.Color;
 import android.os.*;
+import android.util.Base64;
 import android.view.*;
 import android.widget.*;
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 public class MainActivity extends Activity {
@@ -105,6 +107,16 @@ public class MainActivity extends Activity {
                 () -> HsisaService.instance.startPlacing(), 1800);
     }
 
+    private String boundName(String value) {
+        String[] p = value.split(",");
+        if (p.length < 2) return "";
+        try {
+            return new String(Base64.decode(p[1], Base64.NO_WRAP), StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
     private void showMine() {
         root.removeAllViews();
         root.addView(title("الأزرار ديالي"));
@@ -113,12 +125,16 @@ public class MainActivity extends Activity {
         boolean any = false;
         for (String line : saved.split("\n")) {
             String[] p = line.split("\\|", 3);
-            if (p.length < 3 || !p[1].equals("TAP")) continue;
+            if (p.length < 3) continue;
+            if (!p[1].equals("TAP") && !p[1].equals("ELEMENT")) continue;
             String base = p[0].replace("دير ", "").replace("صوني ", "").replace("برك على ", "");
-            if (!seen.add(base)) continue;
+            if (!seen.add(base + p[1])) continue;
             any = true;
             TextView t = new TextView(this);
-            t.setText("⭐  " + base);
+            if (p[1].equals("ELEMENT"))
+                t.setText("⭐  " + base + "  مربوط بـ " + boundName(p[2]));
+            else
+                t.setText("⭐  " + base + "  مربوط بـ البلاصة");
             t.setTextSize(20); t.setPadding(20, 25, 20, 25);
             root.addView(t);
         }

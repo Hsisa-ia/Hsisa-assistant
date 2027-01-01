@@ -26,6 +26,7 @@ public class HsisaService extends AccessibilityService {
     private final Runnable listenRunnable = this::listenOnce;
     private final List<View> badges = new ArrayList<>();
     private final List<AccessibilityNodeInfo> numbered = new ArrayList<>();
+    private View placeDot, placePanel;
 
     @Override public void onServiceConnected() {
         instance = this;
@@ -312,6 +313,110 @@ public class HsisaService extends AccessibilityService {
         }
         if (n.contains("صيفط") || n.contains("ارسال")) { send(); return; }
         if (n.contains("ساليت")) { clearBadges(); performGlobalAction(GLOBAL_ACTION_BACK); return; }
+    }
+
+    public void startPlacing() {
+        stopPlacing();
+        int w = getResources().getDisplayMetrics().widthPixels;
+        int h = getResources().getDisplayMetrics().heightPixels;
+
+        TextView dot = new TextView(this);
+        dot.setText("●"); dot.setTextColor(Color.RED); dot.setTextSize(40);
+        dot.setGravity(Gravity.CENTER);
+        GradientDrawable circle = new GradientDrawable();
+        circle.setShape(GradientDrawable.OVAL);
+        circle.setColor(Color.argb(90, 255, 0, 0));
+        circle.setStroke(5, Color.RED);
+        dot.setBackground(circle);
+
+        WindowManager.LayoutParams dp = new WindowManager.LayoutParams(180, 180,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT);
+        dp.gravity = Gravity.TOP | Gravity.START;
+        dp.x = w / 2 - 90; dp.y = h / 2 - 90;
+
+        dot.setOnTouchListener(new View.OnTouchListener() {
+            float downX, downY; int startX, startY;
+            public boolean onTouch(View v, MotionEvent e) {
+                if (e.getAction() == MotionEvent.ACTION_DOWN) {
+                    downX = e.getRawX(); downY = e.getRawY();
+                    startX = dp.x; startY = dp.y;
+                } else if (e.getAction() == MotionEvent.ACTION_MOVE) {
+                    dp.x = startX + (int) (e.getRawX() - downX);
+                    dp.y = startY + (int) (e.getRawY() - downY);
+                    wm.updateViewLayout(dot, dp);
+                }
+                return true;
+            }
+        });
+        placeDot = dot;
+        wm.addView(dot, dp);
+
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(30, 25, 30, 25);
+        GradientDrawable pbg = new GradientDrawable();
+        pbg.setColor(Color.rgb(30, 30, 30)); pbg.setCornerRadius(35);
+        panel.setBackground(pbg);
+
+        TextView hint = new TextView(this);
+        hint.setText("جر النقطة فوق الحاجة، كتب السمية، وسجل");
+        hint.setTextColor(Color.WHITE); hint.setTextSize(16);
+        panel.addView(hint);
+
+        EditText name = new EditText(this);
+        name.setHint("سمية الزر، مثلا apple video");
+        name.setTextColor(Color.WHITE); name.setHintTextColor(Color.GRAY);
+        name.setTextSize(18);
+        panel.addView(name);
+
+        LinearLayout row = new LinearLayout(this);
+        Button save = new Button(this); save.setText("سجل الزر"); save.setTextSize(18);
+        Button cancel = new Button(this); cancel.setText("حيد"); cancel.setTextSize(18);
+        row.addView(save, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        row.addView(cancel, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        panel.addView(row);
+
+        save.setOnClickListener(v -> {
+            String n = name.getText().toString().trim();
+            if (n.isEmpty()) { toast("كتب السمية أولا"); return; }
+            float fx = (dp.x + 90f) / w;
+            float fy = (dp.y + 90f) / h;
+            saveTapButton(n, fx, fy);
+            stopPlacing();
+            toast("تسجل: " + n + "، دابا قولها بصوتك");
+        });
+        cancel.setOnClickListener(v -> stopPlacing());
+
+        WindowManager.LayoutParams pp = new WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL, PixelFormat.TRANSLUCENT);
+        pp.gravity = Gravity.BOTTOM;
+        pp.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE;
+        placePanel = panel;
+        wm.addView(panel, pp);
+    }
+
+    private void stopPlacing() {
+        if (placeDot != null) { try { wm.removeView(placeDot); } catch (Exception ignored) {} placeDot = null; }
+        if (placePanel != null) { try { wm.removeView(placePanel); } catch (Exception ignored) {} placePanel = null; }
+    }
+
+    private void saveTapButton(String name, float fx, float fy) {
+        SharedPreferences sp = getSharedPreferences("hsisa", MODE_PRIVATE);
+        String old = sp.getString("commands", "");
+        String value = fx + "," + fy;
+        StringBuilder sb = new StringBuilder(old);
+        if (!old.isEmpty() && !old.endsWith("\n")) sb.append("\n");
+        sb.append(name).append("|TAP|").append(value).append("\n");
+        sb.append("دير ").append(name).append("|TAP|").append(value).append("\n");
+        sb.append("صوني ").append(name).append("|TAP|").append(value).append("\n");
+        sb.append("برك على ").append(name).append("|TAP|").append(value).append("\n");
+        sp.edit().putString("commands", sb.toString()).apply();
     }
 
     private void goReels() {

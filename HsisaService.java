@@ -291,6 +291,7 @@ public class HsisaService extends AccessibilityService {
         String n = norm(text);
         if (n.contains("رجع") || n.contains("خرج") || n.contains("حيدهم")) return true;
         if (n.contains("صيفط") || n.contains("كتب ") || n.contains("قلب على")) return true;
+        if (n.matches("(برك|بارك|كليكي) .*")) return true;
         if (n.contains("صوني") || n.contains("عند") || n.contains("هبط")
                 || n.contains("طلع") || n.contains("الكلافي")) return true;
         if (customMatch(n) != null) return true;
@@ -484,10 +485,10 @@ public class HsisaService extends AccessibilityService {
         if (token != runToken || i >= steps.size()) return;
         String n = norm(steps.get(i));
         runOne(steps.get(i));
-        long delay = appInSentence(n) != null ? 4000
-                : (n.contains("رسائل") || n.contains("ميساج")) ? 2500
-                : (n.contains("دخل") || n.contains("برك")) ? 2000
-                : 1500;
+        long delay = appInSentence(n) != null ? 3000
+                : (n.contains("رسائل") || n.contains("ميساج")) ? 1800
+                : (n.contains("دخل") || n.contains("برك")) ? 1500
+                : 900;
         handler.postDelayed(() -> waitStep(steps, i + 1, token), delay);
     }
 
@@ -535,13 +536,18 @@ public class HsisaService extends AccessibilityService {
         }
 
         if (runCustom(n)) return;
+        if (n.matches("(برك|بارك|كليكي) .*") && numberIn(n) < 0) {
+            String target = n.substring(n.indexOf(' ') + 1).replaceFirst("^(على|علي|عل) ", "");
+            pressText(target, 0, runToken);
+            return;
+        }
         if (n.contains("عند") && numberIn(n) < 0 && appInSentence(n) == null) {
             searchFailed = true;
             toast("ما مسجلش: " + stripFillers(n));
             return;
         }
         if (n.contains("صوني") && (n.contains("فيديو") || n.contains("video"))) {
-            clickWords("video call", "مكالمة فيديو", "video"); return;
+            pressCall(0, runToken, "video call", "مكالمة فيديو"); return;
         }
 
         if (n.contains("سيرفر")) {
@@ -623,8 +629,8 @@ public class HsisaService extends AccessibilityService {
         if (n.contains("حلقات")) { clickWords("episodes", "الحلقات", "حلقات"); return; }
         if (n.contains("فصول")) { clickWords("chapters", "الفصول", "فصول"); return; }
 
-        if (n.contains("صوني") && n.contains("كاميرا")) { clickWords("video call", "مكالمة فيديو", "video"); return; }
-        if (n.contains("صوني")) { clickWords("voice call", "مكالمة صوتية", "call", "اتصال"); return; }
+        if (n.contains("صوني") && n.contains("كاميرا")) { pressCall(0, runToken, "video call", "مكالمة فيديو"); return; }
+        if (n.contains("صوني")) { pressCall(0, runToken, "voice call", "مكالمة صوتية", "اتصال"); return; }
         if (n.contains("ستريم")) { clickWords("go live", "stream", "بث مباشر", "بدء البث"); return; }
         if (n.contains("صاوب روم") || n.contains("دير روم")) { makeRoom(n.contains("اوفلاين") || n.contains("اوف لاين")); return; }
 
@@ -1028,6 +1034,49 @@ public class HsisaService extends AccessibilityService {
         handler.postDelayed(() -> searchWords(name, attempt + 1, token, words), 900);
     }
 
+    private void pressCall(int attempt, int token, String... words) {
+        if (token != runToken) return;
+        AccessibilityNodeInfo node = findWords(appRoot(), words);
+        if (node != null) { clickNode(node); searching = false; return; }
+        if (attempt >= 6) {
+            searching = false; searchFailed = true;
+            toast("ما لقيتش زر المكالمة");
+            return;
+        }
+        searching = true;
+        handler.postDelayed(() -> pressCall(attempt + 1, token, words), 500);
+    }
+
+    private void pressText(String target, int attempt, int token) {
+        if (token != runToken) return;
+        String wanted = clean(target);
+        if (wanted.isEmpty()) return;
+        List<AccessibilityNodeInfo> all = new ArrayList<>();
+        try {
+            for (AccessibilityWindowInfo win : getWindows()) {
+                AccessibilityNodeInfo root = win.getRoot();
+                if (root == null || root.getPackageName() == null) continue;
+                if (root.getPackageName().toString().equals(getPackageName())) continue;
+                collectLabels(root, all);
+            }
+        } catch (Exception ignored) {}
+        if (all.isEmpty()) collectLabels(appRoot(), all);
+        AccessibilityNodeInfo best = null; int bestScore = 0;
+        for (AccessibilityNodeInfo node : all) {
+            String label = clean(nodeLabel(node));
+            int score = label.equals(wanted) ? 2 : label.contains(wanted) ? 1 : 0;
+            if (score > bestScore) { best = node; bestScore = score; }
+        }
+        if (best != null) { clickNode(best); searching = false; return; }
+        if (attempt >= 4) {
+            searching = false; searchFailed = true;
+            toast("ما لقيتش " + target);
+            return;
+        }
+        searching = true;
+        handler.postDelayed(() -> pressText(target, attempt + 1, token), 500);
+    }
+
     private void searchElement(String name, String value) {
         searching = true;
         search(name, value, 0, runToken);
@@ -1037,11 +1086,7 @@ public class HsisaService extends AccessibilityService {
         if (token != runToken) return;
         AccessibilityNodeInfo node = elementFromValue(value);
         if (node != null) {
-            Rect r = new Rect(); node.getBoundsInScreen(r);
             clickNode(node);
-            handler.postDelayed(() -> {
-                if (elementFromValue(value) != null) tap(r.centerX(), r.centerY());
-            }, 700);
             searching = false;
             return;
         }
@@ -1706,7 +1751,7 @@ public class HsisaService extends AccessibilityService {
             if (rms < Math.max(300, noise * 1.6)) silenceMs += read * 1000L / rate;
             else silenceMs = 0;
             long speechMs = speech.size() * 1000L / rate;
-            if ((silenceMs >= 1200 && speechMs > 500) || speechMs >= 20000) {
+            if ((silenceMs >= 900 && speechMs > 500) || speechMs >= 20000) {
                 float[] samples = new float[speech.size()];
                 for (int i = 0; i < samples.length; i++) samples[i] = speech.get(i);
                 speech.clear(); inSpeech = false; silenceMs = 0;

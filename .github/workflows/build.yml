@@ -16,6 +16,11 @@ jobs:
           find Hsisa -name MainActivity.java -exec cp -f MainActivity.java {} \;
           find Hsisa -name HsisaService.java -exec cp -f HsisaService.java {} \;
           find Hsisa -name service.xml -exec cp -f service.xml {} \;
+          mkdir -p Hsisa/app/libs
+          curl -L -o Hsisa/app/libs/sherpa-onnx.aar https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.12.13/sherpa-onnx-1.12.13.aar
+          ls -lh Hsisa/app/libs/
+          printf "\ndependencies { implementation files('libs/sherpa-onnx.aar') }\n" >> Hsisa/app/build.gradle
+          cat Hsisa/app/build.gradle
       - run: gradle -p Hsisa assembleDebug
       - uses: actions/upload-artifact@v4
         with:

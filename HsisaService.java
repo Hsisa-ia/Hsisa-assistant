@@ -23,10 +23,12 @@ public class HsisaService extends AccessibilityService {
     private boolean numbersShown = false;
     private long lastNumbersAt = 0;
     private int listenToken = 0;
+    private int placeCount = 0;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable listenRunnable = this::listenOnce;
     private final List<View> badges = new ArrayList<>();
     private final List<AccessibilityNodeInfo> numbered = new ArrayList<>();
+    private final List<View> savedDots = new ArrayList<>();
     private View placeDot, placePanel;
 
     @Override public void onServiceConnected() {
@@ -85,14 +87,34 @@ public class HsisaService extends AccessibilityService {
         } catch (Exception ignored) {}
     }
 
+    private String stripFillers(String n) {
+        String[] fillers = {"دخل", "ادخل", "عند", "سير", "مشي", "دير", "برك", "على",
+                "صوني", "فتح", "حل", "بغيت", "عافاك", "ليا", "ليه", "ليها", "في", "ل"};
+        StringBuilder sb = new StringBuilder();
+        for (String word : n.split(" ")) {
+            boolean filler = false;
+            for (String f : fillers) if (word.equals(f)) { filler = true; break; }
+            if (!filler) sb.append(word).append(' ');
+        }
+        return sb.toString().trim();
+    }
+
     private String customMatch(String n) {
         String saved = getSharedPreferences("hsisa", MODE_PRIVATE).getString("commands", "");
-        String bestLine = null; double bestScore = 0.55;
+        String stripped = stripFillers(n);
+        String cleanSentence = clean(n);
+        String cleanStripped = clean(stripped);
+        String bestLine = null; double bestScore = 0.65;
         for (String line : saved.split("\n")) {
             String[] parts = line.split("\\|", 3);
             if (parts.length < 3) continue;
-            if (norm(parts[0]).equals(n)) return line;
-            double score = similarity(clean(parts[0]), clean(n));
+            String name = stripFillers(norm(parts[0]));
+            String cleanName = clean(name);
+            if (cleanName.isEmpty()) continue;
+            double score;
+            if (cleanStripped.equals(cleanName)) score = 1.0;
+            else if (cleanSentence.contains(cleanName)) score = 0.95;
+            else score = similarity(cleanName, cleanStripped);
             if (score > bestScore) { bestScore = score; bestLine = line; }
         }
         return bestLine;
@@ -344,6 +366,7 @@ public class HsisaService extends AccessibilityService {
 
     public void startPlacing() {
         stopPlacing();
+        placeCount = 0;
         Point size = realSize();
         int w = size.x, h = size.y;
 
@@ -389,20 +412,23 @@ public class HsisaService extends AccessibilityService {
         panel.setBackground(pbg);
 
         TextView hint = new TextView(this);
-        hint.setText("جر النقطة فوق الحاجة، كتب السمية، وسجل");
+        hint.setText("جر النقطة، كتب السمية، سجل وزيد آخر شحال ما بغيتي");
         hint.setTextColor(Color.WHITE); hint.setTextSize(16);
         panel.addView(hint);
 
         EditText name = new EditText(this);
-        name.setHint("سمية الزر، مثلا apple video");
+        name.setHint("سمية الزر، مثلا حسام ولا 1");
         name.setTextColor(Color.WHITE); name.setHintTextColor(Color.GRAY);
         name.setTextSize(18);
         panel.addView(name);
 
         LinearLayout row = new LinearLayout(this);
-        Button save = new Button(this); save.setText("سجل الزر"); save.setTextSize(18);
-        Button cancel = new Button(this); cancel.setText("حيد"); cancel.setTextSize(18);
+        Button save = new Button(this); save.setText("سجل وزيد"); save.setTextSize(17);
+        Button done = new Button(this); done.setText("ساليت"); done.setTextSize(17);
+        Button cancel = new Button(this); cancel.setText("حيد"); cancel.setTextSize(17);
         row.addView(save, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        row.addView(done, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         row.addView(cancel, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1));
@@ -416,8 +442,16 @@ public class HsisaService extends AccessibilityService {
             float fx = (loc[0] + 90f) / w;
             float fy = (loc[1] + 90f) / h;
             saveTapButton(n, fx, fy);
+            placeCount++;
+            showSavedDot(placeCount, loc[0] + 42, loc[1] + 42);
+            name.setText("");
+            dp.x = w / 2 - 90; dp.y = h / 2 - 90;
+            wm.updateViewLayout(dot, dp);
+            toast("تسجل " + placeCount + ": " + n + "، زيد آخر ولا برك ساليت");
+        });
+        done.setOnClickListener(v -> {
             stopPlacing();
-            toast("تسجل: " + n + "، دابا قولها بصوتك");
+            toast("صاوبتي " + placeCount + " ديال الأزرار، دابا قول سمياتهم بصوتك");
         });
         cancel.setOnClickListener(v -> stopPlacing());
 
@@ -432,9 +466,31 @@ public class HsisaService extends AccessibilityService {
         wm.addView(panel, pp);
     }
 
+    private void showSavedDot(int number, int x, int y) {
+        TextView badge = new TextView(this);
+        badge.setText(String.valueOf(number));
+        badge.setTextColor(Color.WHITE); badge.setTextSize(18);
+        badge.setTypeface(null, Typeface.BOLD); badge.setGravity(Gravity.CENTER);
+        GradientDrawable c = new GradientDrawable();
+        c.setShape(GradientDrawable.OVAL); c.setColor(Color.rgb(46,204,113)); c.setStroke(4, Color.WHITE);
+        badge.setBackground(c);
+        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(96, 96,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT);
+        lp.gravity = Gravity.TOP | Gravity.START;
+        lp.x = x; lp.y = y;
+        wm.addView(badge, lp);
+        savedDots.add(badge);
+    }
+
     private void stopPlacing() {
         if (placeDot != null) { try { wm.removeView(placeDot); } catch (Exception ignored) {} placeDot = null; }
         if (placePanel != null) { try { wm.removeView(placePanel); } catch (Exception ignored) {} placePanel = null; }
+        for (View v : new ArrayList<>(savedDots)) try { wm.removeView(v); } catch (Exception ignored) {}
+        savedDots.clear();
         if (always && sr != null) { sr.cancel(); restart(200); }
     }
 

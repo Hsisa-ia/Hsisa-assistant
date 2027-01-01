@@ -29,6 +29,7 @@ public class HsisaService extends AccessibilityService {
     private int listenToken = 0;
     private int placeCount = 0;
     private String placePkg = "", placeSig = "";
+    private final List<String> placeQueue = new ArrayList<>();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable listenRunnable = this::listenOnce;
     private final List<View> badges = new ArrayList<>();
@@ -130,19 +131,7 @@ public class HsisaService extends AccessibilityService {
     private boolean tapAllowedHere(String value) {
         String[] parts = value.split(",");
         if (parts.length < 3 || parts[2].isEmpty()) return true;
-        if (!pkg().equals(parts[2])) return false;
-        if (parts.length < 4 || parts[3].isEmpty()) return true;
-        String savedSig;
-        try {
-            savedSig = new String(Base64.decode(parts[3], Base64.NO_WRAP),
-                    StandardCharsets.UTF_8);
-        } catch (Exception e) { return true; }
-        if (savedSig.isEmpty()) return true;
-        Set<String> savedWords = new HashSet<>(Arrays.asList(savedSig.split(" ")));
-        Set<String> nowWords = new HashSet<>(Arrays.asList(screenSignature().split(" ")));
-        int common = 0;
-        for (String word : savedWords) if (nowWords.contains(word)) common++;
-        return common >= Math.max(1, savedWords.size() / 3);
+        return pkg().equals(parts[2]);
     }
 
     private int countTapButtons(boolean allowedOnly) {
@@ -489,9 +478,18 @@ public class HsisaService extends AccessibilityService {
         return size;
     }
 
+    private void startQueue(EditText nameField, TextView hint, String... names) {
+        placeQueue.clear();
+        for (int i = 1; i < names.length; i++) placeQueue.add(names[i]);
+        nameField.setText(names[0]);
+        hint.setText("حط " + names[0] + " في بلاصتو وبرك سجل وزيد");
+        toast("حط " + names[0]);
+    }
+
     public void startPlacing() {
         stopPlacing();
         placeCount = 0;
+        placeQueue.clear();
         placePkg = pkg();
         placeSig = screenSignature();
         Point size = realSize();
@@ -561,6 +559,15 @@ public class HsisaService extends AccessibilityService {
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         panel.addView(row);
 
+        LinearLayout rowReady = new LinearLayout(this);
+        Button numbers = new Button(this); numbers.setText("أرقام 1-15 واجدين"); numbers.setTextSize(17);
+        Button whatsapp = new Button(this); whatsapp.setText("أزرار واتساب واجدين"); whatsapp.setTextSize(17);
+        rowReady.addView(numbers, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        rowReady.addView(whatsapp, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        panel.addView(rowReady);
+
         LinearLayout row2 = new LinearLayout(this);
         Button hideKb = new Button(this); hideKb.setText("حيد الكلافي"); hideKb.setTextSize(17);
         Button back = new Button(this); back.setText("رجع"); back.setTextSize(17);
@@ -574,6 +581,11 @@ public class HsisaService extends AccessibilityService {
         panel.addView(row2);
 
         voice.setOnClickListener(v -> startNameListening(name, save));
+        numbers.setOnClickListener(v -> startQueue(name, hint,
+                "1", "2", "3", "4", "5", "6", "7", "8", "9", "10",
+                "11", "12", "13", "14", "15"));
+        whatsapp.setOnClickListener(v -> startQueue(name, hint,
+                "ابل فيديو", "ابل صوت", "صوني", "كاميرا", "ميكرو", "صيفط"));
 
         hideKb.setOnClickListener(v -> {
             InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
@@ -595,10 +607,18 @@ public class HsisaService extends AccessibilityService {
             saveTapButton(n, fx, fy);
             placeCount++;
             showSavedDot(placeCount, loc[0] + 42, loc[1] + 42);
-            name.setText("");
             dp.x = w / 2 - 90; dp.y = h / 2 - 90;
             wm.updateViewLayout(dot, dp);
-            toast("تسجل " + placeCount + ": " + n + " في " + placePkg);
+            if (!placeQueue.isEmpty()) {
+                String next = placeQueue.remove(0);
+                name.setText(next);
+                hint.setText("حط " + next + " في بلاصتو وبرك سجل وزيد");
+                toast("تسجل " + n + "، دابا حط " + next);
+            } else {
+                name.setText("");
+                hint.setText("ساليتي الواجدين، برك ساليت ولا سمي بصوتك");
+                toast("تسجل " + placeCount + ": " + n + " في " + placePkg);
+            }
         });
         done.setOnClickListener(v -> {
             stopPlacing();
@@ -638,6 +658,7 @@ public class HsisaService extends AccessibilityService {
     }
 
     private void stopPlacing() {
+        placeQueue.clear();
         if (placeDot != null) { try { wm.removeView(placeDot); } catch (Exception ignored) {} placeDot = null; }
         if (placePanel != null) { try { wm.removeView(placePanel); } catch (Exception ignored) {} placePanel = null; }
         for (View v : new ArrayList<>(savedDots)) try { wm.removeView(v); } catch (Exception ignored) {}
@@ -823,7 +844,10 @@ public class HsisaService extends AccessibilityService {
     }
 
     private String clean(String s) {
-        String c = norm(s).replace(" ", "");
+        String c = norm(s)
+                .replace("apple", "ابل").replace("video", "فيديو")
+                .replace("houssam", "حسام").replace("hossam", "حسام")
+                .replace(" ", "");
         if (c.startsWith("ال")) c = c.substring(2);
         return c.replace('ث','س').replace('ذ','ز').replace('ض','ظ')
                 .replace('ق','ك').replace('غ','ك').replace('ج','ك');

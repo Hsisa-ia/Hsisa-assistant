@@ -824,46 +824,54 @@ public class HsisaService extends AccessibilityService {
                                 List<AccessibilityNodeInfo> out) {
         if (node == null) return;
         Rect r = new Rect(); node.getBoundsInScreen(r);
-        if (node.isVisibleToUser() && r.contains(x, y) && nodeLabel(node).length() >= 2)
+        if (r.contains(x, y) && nodeLabel(node).length() >= 2)
             out.add(node);
         for (int i = 0; i < node.getChildCount(); i++)
             collectAtPoint(node.getChild(i), x, y, out);
     }
 
     private AccessibilityNodeInfo pickBoundNode(String buttonName, int x, int y) {
+        List<AccessibilityNodeInfo> at = new ArrayList<>();
+        collectAtPoint(appRoot(), x, y, at);
+        AccessibilityNodeInfo best = null;
+        long bestArea = Long.MAX_VALUE;
+        for (AccessibilityNodeInfo node : at) {
+            Rect r = new Rect(); node.getBoundsInScreen(r);
+            long area = (long) r.width() * r.height();
+            if (area < bestArea) { bestArea = area; best = node; }
+        }
+        if (best != null) return best;
         List<AccessibilityNodeInfo> all = new ArrayList<>();
         collectLabels(appRoot(), all);
-        AccessibilityNodeInfo best = null;
-        long bestScore = Long.MAX_VALUE;
+        long bestDist = Long.MAX_VALUE;
         for (AccessibilityNodeInfo node : all) {
             Rect r = new Rect(); node.getBoundsInScreen(r);
             if (r.width() <= 0 || r.height() <= 0) continue;
             int dx = x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
             int dy = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
             long dist = (long) dx * dx + (long) dy * dy;
-            long area = (long) r.width() * r.height();
-            long score = dist * 1000000L + area;
-            if (score < bestScore) { bestScore = score; best = node; }
+            if (dist < bestDist) { bestDist = dist; best = node; }
         }
-        if (best == null) return null;
-        Rect r = new Rect(); best.getBoundsInScreen(r);
-        int dx = x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
-        int dy = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
-        if (dx * dx + dy * dy > 400 * 400) return null;
-        return best;
+        return bestDist <= 120L * 120L ? best : null;
     }
 
     private void collectElements(AccessibilityNodeInfo node, String wanted,
                                  List<AccessibilityNodeInfo> out) {
         if (node == null) return;
-        if (node.isVisibleToUser() && norm(nodeLabel(node)).equals(wanted)) out.add(node);
+        Rect r = new Rect(); node.getBoundsInScreen(r);
+        Point size = realSize();
+        boolean onScreen = r.bottom > 0 && r.top < size.y && r.right > 0 && r.left < size.x;
+        if (onScreen && norm(nodeLabel(node)).equals(wanted)) out.add(node);
         for (int i = 0; i < node.getChildCount(); i++)
             collectElements(node.getChild(i), wanted, out);
     }
 
     private void collectLabels(AccessibilityNodeInfo node, List<AccessibilityNodeInfo> out) {
         if (node == null) return;
-        if (node.isVisibleToUser() && nodeLabel(node).length() >= 2) out.add(node);
+        Rect r = new Rect(); node.getBoundsInScreen(r);
+        Point size = realSize();
+        boolean onScreen = r.bottom > 0 && r.top < size.y && r.right > 0 && r.left < size.x;
+        if (onScreen && nodeLabel(node).length() >= 2) out.add(node);
         for (int i = 0; i < node.getChildCount(); i++) collectLabels(node.getChild(i), out);
     }
 
@@ -937,7 +945,10 @@ public class HsisaService extends AccessibilityService {
             toast("ما لقيتش " + name);
             return;
         }
-        if (attempt == 0) toast("كنقلب على " + name);
+        if (attempt == 0) {
+            String[] p = value.split(",");
+            toast("كنقلب على " + name + " مربوط بـ " + (p.length > 1 ? dec(p[1]) : ""));
+        }
         Point s = realSize();
         float from = attempt < 8 ? 0.35f : 0.70f;
         float to = attempt < 8 ? 0.70f : 0.35f;

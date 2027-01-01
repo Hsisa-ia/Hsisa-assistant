@@ -96,7 +96,7 @@ public class HsisaService extends AccessibilityService {
     private String stripFillers(String n) {
         String[] fillers = {"دخل", "ادخل", "عند", "سير", "مشي", "دير", "برك", "على",
                 "صوني", "فتح", "حل", "بغيت", "عافاك", "ليا", "ليه", "ليها", "في", "ل",
-                "رقم", "نمره", "النمره"};
+                "رقم", "نمره", "النمره", "واحد"};
         StringBuilder sb = new StringBuilder();
         for (String word : n.split(" ")) {
             boolean filler = false;
@@ -128,10 +128,19 @@ public class HsisaService extends AccessibilityService {
             collectHeader(node.getChild(i), words);
     }
 
+    private boolean sameAppFamily(String savedPkg, String nowPkg) {
+        if (savedPkg.equals(nowPkg)) return true;
+        String[] families = {"whatsapp", "instagram", "facebook", "katana",
+                "telegram", "musically", "tiktok", "discord", "youtube"};
+        for (String family : families)
+            if (savedPkg.contains(family) && nowPkg.contains(family)) return true;
+        return false;
+    }
+
     private boolean tapAllowedHere(String value) {
         String[] parts = value.split(",");
         if (parts.length < 3 || parts[2].isEmpty()) return true;
-        return pkg().equals(parts[2]);
+        return sameAppFamily(parts[2], pkg());
     }
 
     private int countTapButtons(boolean allowedOnly) {
@@ -186,6 +195,12 @@ public class HsisaService extends AccessibilityService {
                 || n.contains("مشي") || n.contains("فتح") || n.contains("حل"));
     }
 
+    private boolean isStrongPartial(String text) {
+        String n = norm(text);
+        if (n.equals("رجع") || n.equals("خرج") || n.contains("حيدهم")) return true;
+        return customMatch(n) != null && n.split(" ").length >= 2;
+    }
+
     private void createRecognizer() {
         sr = SpeechRecognizer.createSpeechRecognizer(this);
         sr.setRecognitionListener(new RecognitionListener() {
@@ -205,7 +220,7 @@ public class HsisaService extends AccessibilityService {
                 ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                 if (r == null || r.isEmpty()) return;
                 for (String alt : r) {
-                    if (isCompleteCommand(alt)) {
+                    if (isStrongPartial(alt)) {
                         executed = true;
                         toast(alt);
                         run(alt);
@@ -244,9 +259,9 @@ public class HsisaService extends AccessibilityService {
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar-MA");
         i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5);
         i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
-        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 700L);
-        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 700L);
-        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 400L);
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1100L);
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1100L);
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 500L);
         muteBeep(true);
         try { sr.startListening(i); } catch (Exception e) { restart(300); }
         handler.postDelayed(() -> muteBeep(false), 400);
@@ -1082,6 +1097,23 @@ public class HsisaService extends AccessibilityService {
     }
 
     private int numberIn(String s) {
+        String[][] ordinals = {
+            {"اول", "الاول", "لاول"},
+            {"ثاني", "الثاني", "تاني", "التاني"},
+            {"ثالث", "الثالث", "تالت", "التالت"},
+            {"رابع", "الرابع"},
+            {"خامس", "الخامس"},
+            {"سادس", "السادس"},
+            {"سابع", "السابع"},
+            {"ثامن", "الثامن", "تامن", "التامن"},
+            {"تاسع", "التاسع"},
+            {"عاشر", "العاشر"}
+        };
+        for (String part : norm(s).split(" "))
+            for (int i = 0; i < ordinals.length; i++)
+                for (String o : ordinals[i])
+                    if (part.equals(o)) return i + 1;
+
         String[] words = {"واحد","جوج","ثلاثه","اربعه","خمسه","سته","سبعه","ثمانيه","تسعه","عشره",
                 "حداش","طناش","تلطاش","ربعطاش","خمستاش","سطاش","سبعطاش","تمنطاش","تسعطاش","عشرين"};
         String[] alt = {"واحدة","اثنان","ثلاثة","أربعة","خمسة","ستة","سبعة","ثمانية","تسعة","عشرة",

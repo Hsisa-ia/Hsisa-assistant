@@ -22,6 +22,7 @@ public class HsisaService extends AccessibilityService {
     private boolean always = false, autoTikTok = false, forceOnce = false, executed = false;
     private boolean numbersShown = false;
     private long lastNumbersAt = 0;
+    private int listenToken = 0;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable listenRunnable = this::listenOnce;
     private final List<View> badges = new ArrayList<>();
@@ -84,8 +85,22 @@ public class HsisaService extends AccessibilityService {
         } catch (Exception ignored) {}
     }
 
+    private String customMatch(String n) {
+        String saved = getSharedPreferences("hsisa", MODE_PRIVATE).getString("commands", "");
+        String bestLine = null; double bestScore = 0.55;
+        for (String line : saved.split("\n")) {
+            String[] parts = line.split("\\|", 3);
+            if (parts.length < 3) continue;
+            if (norm(parts[0]).equals(n)) return line;
+            double score = similarity(clean(parts[0]), clean(n));
+            if (score > bestScore) { bestScore = score; bestLine = line; }
+        }
+        return bestLine;
+    }
+
     private boolean isCompleteCommand(String text) {
         String n = norm(text);
+        if (customMatch(n) != null) return true;
         if (n.contains("حيدهم") || n.contains("حيد الارقام") || n.contains("مسح الارقام")) return true;
         if (n.contains("ارقام") || n.contains("خرج") || n.contains("رجع")
                 || n.contains("رسائل") || n.contains("ريلز")) return true;
@@ -146,12 +161,19 @@ public class HsisaService extends AccessibilityService {
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar-MA");
         i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
         i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
-        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L);
-        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L);
-        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 600L);
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 700L);
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 700L);
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 400L);
         muteBeep(true);
         try { sr.startListening(i); } catch (Exception e) { restart(300); }
         handler.postDelayed(() -> muteBeep(false), 400);
+        int token = ++listenToken;
+        handler.postDelayed(() -> {
+            if (always && token == listenToken && sr != null && !executed) {
+                sr.cancel();
+                restart(100);
+            }
+        }, 9000);
     }
 
     private void restart(long d) {
@@ -213,9 +235,8 @@ public class HsisaService extends AccessibilityService {
         if (n.contains("رجع") || n.contains("ارجع") || n.contains("رجوع")) {
             clearBadges();
             if (!performGlobalAction(GLOBAL_ACTION_BACK)) {
-                int w = getResources().getDisplayMetrics().widthPixels;
-                int h = getResources().getDisplayMetrics().heightPixels;
-                swipe(5, h / 2, w / 2, h / 2);
+                Point size = realSize();
+                swipe(5, size.y / 2, size.x / 2, size.y / 2);
             }
             return;
         }
@@ -315,10 +336,16 @@ public class HsisaService extends AccessibilityService {
         if (n.contains("ساليت")) { clearBadges(); performGlobalAction(GLOBAL_ACTION_BACK); return; }
     }
 
+    private Point realSize() {
+        Point size = new Point();
+        wm.getDefaultDisplay().getRealSize(size);
+        return size;
+    }
+
     public void startPlacing() {
         stopPlacing();
-        int w = getResources().getDisplayMetrics().widthPixels;
-        int h = getResources().getDisplayMetrics().heightPixels;
+        Point size = realSize();
+        int w = size.x, h = size.y;
 
         TextView dot = new TextView(this);
         dot.setText("●"); dot.setTextColor(Color.RED); dot.setTextSize(40);
@@ -331,7 +358,9 @@ public class HsisaService extends AccessibilityService {
 
         WindowManager.LayoutParams dp = new WindowManager.LayoutParams(180, 180,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT);
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT);
         dp.gravity = Gravity.TOP | Gravity.START;
         dp.x = w / 2 - 90; dp.y = h / 2 - 90;
 
@@ -382,8 +411,10 @@ public class HsisaService extends AccessibilityService {
         save.setOnClickListener(v -> {
             String n = name.getText().toString().trim();
             if (n.isEmpty()) { toast("كتب السمية أولا"); return; }
-            float fx = (dp.x + 90f) / w;
-            float fy = (dp.y + 90f) / h;
+            int[] loc = new int[2];
+            dot.getLocationOnScreen(loc);
+            float fx = (loc[0] + 90f) / w;
+            float fy = (loc[1] + 90f) / h;
             saveTapButton(n, fx, fy);
             stopPlacing();
             toast("تسجل: " + n + "، دابا قولها بصوتك");
@@ -404,6 +435,7 @@ public class HsisaService extends AccessibilityService {
     private void stopPlacing() {
         if (placeDot != null) { try { wm.removeView(placeDot); } catch (Exception ignored) {} placeDot = null; }
         if (placePanel != null) { try { wm.removeView(placePanel); } catch (Exception ignored) {} placePanel = null; }
+        if (always && sr != null) { sr.cancel(); restart(200); }
     }
 
     private void saveTapButton(String name, float fx, float fy) {
@@ -425,9 +457,8 @@ public class HsisaService extends AccessibilityService {
     }
 
     private void tapAt(float fx, float fy) {
-        int w = getResources().getDisplayMetrics().widthPixels;
-        int h = getResources().getDisplayMetrics().heightPixels;
-        tap(w * fx, h * fy);
+        Point size = realSize();
+        tap(size.x * fx, size.y * fy);
     }
 
     private void tap(float x, float y) {
@@ -555,15 +586,7 @@ public class HsisaService extends AccessibilityService {
     }
 
     private boolean runCustom(String n) {
-        String saved = getSharedPreferences("hsisa", MODE_PRIVATE).getString("commands", "");
-        String bestLine = null; double bestScore = 0.55;
-        for (String line : saved.split("\n")) {
-            String[] parts = line.split("\\|", 3);
-            if (parts.length < 3) continue;
-            if (norm(parts[0]).equals(n)) { bestLine = line; bestScore = 1.0; break; }
-            double score = similarity(clean(parts[0]), clean(n));
-            if (score > bestScore) { bestScore = score; bestLine = line; }
-        }
+        String bestLine = customMatch(n);
         if (bestLine == null) return false;
         String[] parts = bestLine.split("\\|", 3);
         switch (parts[1]) {
@@ -661,8 +684,8 @@ public class HsisaService extends AccessibilityService {
 
     private void collect(AccessibilityNodeInfo node, List<AccessibilityNodeInfo> out) {
         if (node == null) return;
-        int w = getResources().getDisplayMetrics().widthPixels;
-        int h = getResources().getDisplayMetrics().heightPixels;
+        Point size = realSize();
+        int w = size.x, h = size.y;
         String p = pkg();
         boolean chatList = p.contains("whatsapp") || p.contains("instagram");
         boolean manga = p.contains("manga");
@@ -854,10 +877,10 @@ public class HsisaService extends AccessibilityService {
     private void send() {
         if (clickExact("إرسال", "ارسال", "send")) return;
         AccessibilityNodeInfo edit = findInput();
-        int w = getResources().getDisplayMetrics().widthPixels;
+        Point size = realSize();
         if (edit != null) {
             Rect r = new Rect(); edit.getBoundsInScreen(r);
-            tap(w * 0.07f, r.centerY());
+            tap(size.x * 0.07f, r.centerY());
         } else tapAt(0.07f, 0.93f);
     }
 

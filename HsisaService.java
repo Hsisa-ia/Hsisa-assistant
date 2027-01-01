@@ -22,8 +22,10 @@ public class HsisaService extends AccessibilityService {
     private WindowManager wm;
     private Button mic;
     private SpeechRecognizer sr;
+    private SpeechRecognizer nameSr;
     private boolean always = false, autoTikTok = false, forceOnce = false, executed = false;
     private boolean numbersShown = false;
+    private boolean naming = false;
     private int listenToken = 0;
     private int placeCount = 0;
     private String placePkg = "", placeSig = "";
@@ -149,7 +151,7 @@ public class HsisaService extends AccessibilityService {
         String cleanSentence = clean(n);
         String cleanStripped = clean(stripped);
         int spokenNumber = numberIn(n);
-        String bestLine = null; double bestScore = 0.60;
+        String bestLine = null; double bestScore = 0.59;
         for (String line : saved.split("\n")) {
             String[] parts = line.split("\\|", 3);
             if (parts.length < 3) continue;
@@ -162,7 +164,7 @@ public class HsisaService extends AccessibilityService {
             else if (cleanStripped.equals(cleanName)) score = 1.0;
             else if (cleanSentence.contains(cleanName)) score = 0.95;
             else score = similarity(cleanName, cleanStripped);
-            if (score > bestScore) { bestScore = score; bestLine = line; }
+            if (score >= bestScore) { bestScore = score; bestLine = line; }
         }
         return bestLine;
     }
@@ -183,7 +185,7 @@ public class HsisaService extends AccessibilityService {
         sr = SpeechRecognizer.createSpeechRecognizer(this);
         sr.setRecognitionListener(new RecognitionListener() {
             public void onResults(Bundle b) {
-                if (!executed) {
+                if (!executed && !naming) {
                     ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                     if (r != null && !r.isEmpty()) {
                         String best = r.get(0);
@@ -194,7 +196,7 @@ public class HsisaService extends AccessibilityService {
                 restart(50);
             }
             public void onPartialResults(Bundle b) {
-                if (executed) return;
+                if (executed || naming) return;
                 ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                 if (r == null || r.isEmpty()) return;
                 for (String alt : r) {
@@ -223,7 +225,7 @@ public class HsisaService extends AccessibilityService {
     }
 
     private void listenOnce() {
-        if (!always) return;
+        if (!always || naming) return;
         if (musicPlaying() && !forceOnce) {
             handler.removeCallbacks(listenRunnable);
             handler.postDelayed(listenRunnable, 2000);
@@ -245,7 +247,7 @@ public class HsisaService extends AccessibilityService {
         handler.postDelayed(() -> muteBeep(false), 400);
         int token = ++listenToken;
         handler.postDelayed(() -> {
-            if (always && token == listenToken && sr != null && !executed) {
+            if (always && !naming && token == listenToken && sr != null && !executed) {
                 sr.cancel();
                 restart(100);
             }
@@ -253,10 +255,63 @@ public class HsisaService extends AccessibilityService {
     }
 
     private void restart(long d) {
-        if (!always) return;
+        if (!always || naming) return;
         handler.removeCallbacks(listenRunnable);
         handler.postDelayed(listenRunnable, d);
         if (autoTikTok) handler.postDelayed(this::autoSwipe, 15000);
+    }
+
+    private void startNameListening(EditText nameField, Button saveButton) {
+        naming = true;
+        handler.removeCallbacks(listenRunnable);
+        if (sr != null) sr.cancel();
+        toast("قول السمية دابا");
+        if (nameSr != null) { nameSr.destroy(); nameSr = null; }
+        nameSr = SpeechRecognizer.createSpeechRecognizer(this);
+        nameSr.setRecognitionListener(new RecognitionListener() {
+            public void onResults(Bundle b) {
+                ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                naming = false;
+                if (r != null && !r.isEmpty()) {
+                    String heard = norm(r.get(0))
+                            .replace("سميه ", "").replace("سمي ", "")
+                            .replace("اسمه ", "").replace("سميتو ", "").trim();
+                    int num = numberIn(heard);
+                    if (num > 0 && heard.split(" ").length <= 2)
+                        heard = String.valueOf(num);
+                    if (!heard.isEmpty()) {
+                        nameField.setText(heard);
+                        toast("السمية: " + heard);
+                        saveButton.performClick();
+                    }
+                }
+                restart(300);
+            }
+            public void onError(int e) {
+                naming = false;
+                toast("ما سمعتكش، عاود برك على سمي بصوتك");
+                restart(300);
+            }
+            public void onReadyForSpeech(Bundle b) {}
+            public void onBeginningOfSpeech() {}
+            public void onRmsChanged(float v) {}
+            public void onBufferReceived(byte[] b) {}
+            public void onEndOfSpeech() {}
+            public void onPartialResults(Bundle b) {}
+            public void onEvent(int e, Bundle b) {}
+        });
+        Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar-MA");
+        i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 900L);
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 900L);
+        muteBeep(true);
+        handler.postDelayed(() -> {
+            try { nameSr.startListening(i); }
+            catch (Exception e) { naming = false; restart(300); }
+            handler.postDelayed(() -> muteBeep(false), 400);
+        }, 350);
     }
 
     private void autoSwipe() {
@@ -455,7 +510,7 @@ public class HsisaService extends AccessibilityService {
         panel.setBackground(pbg);
 
         TextView hint = new TextView(this);
-        hint.setText("جر النقطة، كتب السمية، سجل وزيد آخر شحال ما بغيتي");
+        hint.setText("جر النقطة، برك سمي بصوتك وقول السمية");
         hint.setTextColor(Color.WHITE); hint.setTextSize(16);
         panel.addView(hint);
 
@@ -466,25 +521,30 @@ public class HsisaService extends AccessibilityService {
         panel.addView(name);
 
         LinearLayout row = new LinearLayout(this);
+        Button voice = new Button(this); voice.setText("🎤 سمي بصوتك"); voice.setTextSize(17);
         Button save = new Button(this); save.setText("سجل وزيد"); save.setTextSize(17);
         Button done = new Button(this); done.setText("ساليت"); done.setTextSize(17);
-        Button cancel = new Button(this); cancel.setText("حيد"); cancel.setTextSize(17);
+        row.addView(voice, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         row.addView(save, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         row.addView(done, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        row.addView(cancel, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         panel.addView(row);
 
         LinearLayout row2 = new LinearLayout(this);
         Button hideKb = new Button(this); hideKb.setText("حيد الكلافي"); hideKb.setTextSize(17);
         Button back = new Button(this); back.setText("رجع"); back.setTextSize(17);
+        Button cancel = new Button(this); cancel.setText("حيد"); cancel.setTextSize(17);
         row2.addView(hideKb, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         row2.addView(back, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        row2.addView(cancel, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         panel.addView(row2);
+
+        voice.setOnClickListener(v -> startNameListening(name, save));
 
         hideKb.setOnClickListener(v -> {
             InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
@@ -498,7 +558,7 @@ public class HsisaService extends AccessibilityService {
 
         save.setOnClickListener(v -> {
             String n = name.getText().toString().trim();
-            if (n.isEmpty()) { toast("كتب السمية أولا"); return; }
+            if (n.isEmpty()) { toast("كتب ولا قول السمية أولا"); return; }
             int[] loc = new int[2];
             dot.getLocationOnScreen(loc);
             float fx = (loc[0] + 90f) / w;
@@ -553,7 +613,7 @@ public class HsisaService extends AccessibilityService {
         if (placePanel != null) { try { wm.removeView(placePanel); } catch (Exception ignored) {} placePanel = null; }
         for (View v : new ArrayList<>(savedDots)) try { wm.removeView(v); } catch (Exception ignored) {}
         savedDots.clear();
-        if (always && sr != null) { sr.cancel(); restart(200); }
+        if (always && sr != null && !naming) { sr.cancel(); restart(200); }
     }
 
     private boolean isKeyboardPkg(String p) {

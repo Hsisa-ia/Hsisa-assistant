@@ -817,35 +817,7 @@ public class HsisaService extends AccessibilityService {
             collectAtPoint(node.getChild(i), x, y, out);
     }
 
-    private void collectNearPoint(AccessibilityNodeInfo node, int x, int y,
-                                  List<AccessibilityNodeInfo> out) {
-        if (node == null) return;
-        Rect r = new Rect(); node.getBoundsInScreen(r);
-        int pad = 160;
-        if (node.isVisibleToUser() && nodeLabel(node).length() >= 2
-                && x >= r.left - pad && x <= r.right + pad
-                && y >= r.top - pad && y <= r.bottom + pad)
-            out.add(node);
-        for (int i = 0; i < node.getChildCount(); i++)
-            collectNearPoint(node.getChild(i), x, y, out);
-    }
-
     private AccessibilityNodeInfo pickBoundNode(String buttonName, int x, int y) {
-        List<AccessibilityNodeInfo> near = new ArrayList<>();
-        collectNearPoint(getRootInActiveWindow(), x, y, near);
-        String wanted = clean(buttonName);
-        AccessibilityNodeInfo bestMatch = null;
-        double bestScore = 0.55;
-        for (AccessibilityNodeInfo node : near) {
-            String label = clean(nodeLabel(node));
-            if (label.isEmpty()) continue;
-            double score;
-            if (label.equals(wanted)) score = 1.0;
-            else if (label.contains(wanted) || wanted.contains(label)) score = 0.9;
-            else score = similarity(label, wanted);
-            if (score > bestScore) { bestScore = score; bestMatch = node; }
-        }
-        if (bestMatch != null) return bestMatch;
         List<AccessibilityNodeInfo> at = new ArrayList<>();
         collectAtPoint(getRootInActiveWindow(), x, y, at);
         AccessibilityNodeInfo smallest = null; long bestArea = Long.MAX_VALUE;

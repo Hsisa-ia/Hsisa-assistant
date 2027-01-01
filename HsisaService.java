@@ -31,6 +31,14 @@ public class HsisaService extends AccessibilityService {
     private int listenToken = 0;
     private int placeCount = 0;
     private String placePkg = "", placeSig = "";
+    private String pendingText;
+    private final Runnable pendingRun = () -> {
+        if (pendingText != null && !executed) {
+            executed = true;
+            toast(pendingText);
+            run(pendingText);
+        }
+    };
     private final List<String> placeQueue = new ArrayList<>();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable listenRunnable = this::listenOnce;
@@ -270,6 +278,7 @@ public class HsisaService extends AccessibilityService {
         sr = SpeechRecognizer.createSpeechRecognizer(this);
         sr.setRecognitionListener(new RecognitionListener() {
             public void onResults(Bundle b) {
+                handler.removeCallbacks(pendingRun);
                 if (!executed && !naming) {
                     ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                     if (r != null && !r.isEmpty()) {
@@ -293,9 +302,9 @@ public class HsisaService extends AccessibilityService {
                 if (r == null) return;
                 for (String alt : r) {
                     if (isCompleteCommand(alt)) {
-                        executed = true;
-                        toast(alt);
-                        run(alt);
+                        pendingText = alt;
+                        handler.removeCallbacks(pendingRun);
+                        handler.postDelayed(pendingRun, 1300);
                         break;
                     }
                 }
@@ -305,7 +314,7 @@ public class HsisaService extends AccessibilityService {
                     toast("عطي صلاحية الميكرو لـ Hsisa");
                 restart(50);
             }
-            public void onReadyForSpeech(Bundle b) { executed = false; }
+            public void onReadyForSpeech(Bundle b) { executed = false; pendingText = null; }
             public void onBeginningOfSpeech() {}
             public void onRmsChanged(float v) {}
             public void onBufferReceived(byte[] b) {}

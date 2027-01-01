@@ -4,18 +4,13 @@ import android.app.Activity;
 import android.content.*;
 import android.content.pm.*;
 import android.graphics.Color;
-import android.graphics.drawable.GradientDrawable;
-import android.os.Bundle;
+import android.os.*;
 import android.view.*;
 import android.widget.*;
 import java.util.*;
 
 public class MainActivity extends Activity {
     private LinearLayout root;
-    private String chosenApp = "";
-    private float tapX = 0.5f, tapY = 0.5f;
-    private TextView dot;
-    private FrameLayout phone;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -30,7 +25,7 @@ public class MainActivity extends Activity {
 
     private TextView title(String s) {
         TextView t = new TextView(this);
-        t.setText(s); t.setTextSize(28); t.setTextColor(Color.BLACK);
+        t.setText(s); t.setTextSize(28);
         t.setPadding(0, 10, 0, 30);
         return t;
     }
@@ -50,7 +45,7 @@ public class MainActivity extends Activity {
         root.removeAllViews();
         root.addView(title("Hsisa"));
         TextView info = new TextView(this);
-        info.setText("صاوب أزرار ديالك، سميهم، وقول سميتهم بصوتك");
+        info.setText("ختار التطبيق، غادي يدخلك ليه، جر النقطة الحمرا فوق الحاجة لي بغيتي، سميها وسجل");
         info.setTextSize(17); info.setPadding(0, 0, 0, 25);
         root.addView(info);
 
@@ -77,6 +72,7 @@ public class MainActivity extends Activity {
 
         for (ResolveInfo info : list) {
             String label = info.loadLabel(getPackageManager()).toString();
+            String pkg = info.activityInfo.packageName;
             Button btn = new Button(this);
             btn.setText(label); btn.setTextSize(18);
             btn.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
@@ -91,82 +87,22 @@ public class MainActivity extends Activity {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.setMargins(0, 6, 0, 6);
             btn.setLayoutParams(lp);
-            btn.setOnClickListener(v -> { chosenApp = label; addButtonScreen(); });
+            btn.setOnClickListener(v -> openAndPlace(pkg));
             root.addView(btn);
         }
     }
 
-    private void addButtonScreen() {
-        root.removeAllViews();
-        root.addView(title("زر جديد في " + chosenApp));
-
-        TextView hint = new TextView(this);
-        hint.setText("برك في الشاشة على البلاصة لي بغيتي الزر يكون فيها");
-        hint.setTextSize(16); hint.setPadding(0, 0, 0, 20);
-        root.addView(hint);
-
-        phone = new FrameLayout(this);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(Color.rgb(230, 230, 230));
-        bg.setCornerRadius(40); bg.setStroke(5, Color.GRAY);
-        phone.setBackground(bg);
-        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 1100);
-        phone.setLayoutParams(plp);
-
-        dot = new TextView(this);
-        dot.setText("●"); dot.setTextColor(Color.RED); dot.setTextSize(34);
-        dot.setGravity(Gravity.CENTER);
-        phone.addView(dot, new FrameLayout.LayoutParams(110, 110));
-        phone.post(this::placeDot);
-
-        phone.setOnTouchListener((v, e) -> {
-            if (e.getAction() == MotionEvent.ACTION_DOWN || e.getAction() == MotionEvent.ACTION_MOVE) {
-                tapX = Math.max(0f, Math.min(1f, e.getX() / v.getWidth()));
-                tapY = Math.max(0f, Math.min(1f, e.getY() / v.getHeight()));
-                placeDot();
-            }
-            return true;
-        });
-        root.addView(phone);
-
-        EditText name = new EditText(this);
-        name.setHint("سمية الزر، مثلا apple video");
-        name.setTextSize(19); name.setPadding(25, 35, 25, 35);
-        root.addView(name);
-
-        Button save = bigButton("سجل الزر");
-        save.setOnClickListener(v -> {
-            String n = name.getText().toString().trim();
-            if (n.isEmpty()) { toast("كتب السمية أولا"); return; }
-            saveButton(n);
-            toast("تسجل: " + n);
-            showMine();
-        });
-        root.addView(save);
-
-        Button back = bigButton("رجع");
-        back.setOnClickListener(v -> showApps());
-        root.addView(back);
-    }
-
-    private void placeDot() {
-        if (phone.getWidth() == 0) return;
-        dot.setX(tapX * phone.getWidth() - 55);
-        dot.setY(tapY * phone.getHeight() - 55);
-    }
-
-    private void saveButton(String name) {
-        SharedPreferences sp = getSharedPreferences("hsisa", MODE_PRIVATE);
-        String old = sp.getString("commands", "");
-        String value = tapX + "," + tapY;
-        StringBuilder sb = new StringBuilder(old);
-        if (!old.isEmpty() && !old.endsWith("\n")) sb.append("\n");
-        sb.append(name).append("|TAP|").append(value).append("\n");
-        sb.append("دير ").append(name).append("|TAP|").append(value).append("\n");
-        sb.append("صوني ").append(name).append("|TAP|").append(value).append("\n");
-        sb.append("برك على ").append(name).append("|TAP|").append(value).append("\n");
-        sp.edit().putString("commands", sb.toString()).apply();
+    private void openAndPlace(String pkg) {
+        if (HsisaService.instance == null) {
+            Toast.makeText(this, "شعل Accessibility ديال Hsisa أولا", Toast.LENGTH_LONG).show();
+            return;
+        }
+        Intent launch = getPackageManager().getLaunchIntentForPackage(pkg);
+        if (launch == null) return;
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        startActivity(launch);
+        new Handler(Looper.getMainLooper()).postDelayed(
+                () -> HsisaService.instance.startPlacing(), 1800);
     }
 
     private void showMine() {
@@ -199,6 +135,4 @@ public class MainActivity extends Activity {
         back.setOnClickListener(v -> home());
         root.addView(back);
     }
-
-    private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
 }

@@ -15,6 +15,7 @@ jobs:
           unzip -o Hsisa.zip
           find Hsisa -name MainActivity.java -exec cp -f MainActivity.java {} \;
           find Hsisa -name HsisaService.java -exec cp -f HsisaService.java {} \;
+          find Hsisa -name service.xml -exec cp -f service.xml {} \;
       - run: gradle -p Hsisa assembleDebug
       - uses: actions/upload-artifact@v4
         with:

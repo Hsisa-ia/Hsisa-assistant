@@ -450,8 +450,13 @@ public class HsisaService extends AccessibilityService {
                 || p.contains("keyboard") || p.contains("swiftkey");
     }
 
+    private long lastScan = 0;
+
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
         if (placePanel == null) return;
+        long time = SystemClock.uptimeMillis();
+        if (time - lastScan < 2000) return;
+        lastScan = time;
         String p = pkg();
         if (p.isEmpty() || isKeyboardPkg(p) || p.equals(getPackageName())) return;
         placePkg = p;
@@ -526,6 +531,17 @@ public class HsisaService extends AccessibilityService {
         }
 
         if (runCustom(n)) return;
+        if (n.matches("(دخل|ادخل) .*") && !n.contains("عند") && numberIn(n) < 0) {
+            String app = appInSentence(n);
+            if (app == null || app.equals("Settings")) {
+                String wanted = clean(n.substring(n.indexOf(' ') + 1));
+                List<AccessibilityNodeInfo> labels = new ArrayList<>();
+                collectLabels(appRoot(), labels);
+                for (AccessibilityNodeInfo node : labels) {
+                    if (clean(nodeLabel(node)).equals(wanted)) { fingerTap(node); return; }
+                }
+            }
+        }
         if (n.matches("(برك|بارك|كليكي) .*") && numberIn(n) < 0) {
             String target = n.substring(n.indexOf(' ') + 1).replaceFirst("^(على|علي|عل) ", "");
             pressText(target, 0, runToken);
@@ -1040,6 +1056,11 @@ public class HsisaService extends AccessibilityService {
         handler.postDelayed(() -> searchWords(name, attempt + 1, token, words), 900);
     }
 
+    private void fingerTap(AccessibilityNodeInfo node) {
+        Rect r = new Rect(); node.getBoundsInScreen(r);
+        tap(r.centerX(), r.centerY());
+    }
+
     private void pressCall(int attempt, int token, String... words) {
         if (token != runToken) return;
         AccessibilityNodeInfo node = findWords(appRoot(), words);
@@ -1073,7 +1094,7 @@ public class HsisaService extends AccessibilityService {
             int score = label.equals(wanted) ? 2 : label.contains(wanted) ? 1 : 0;
             if (score > bestScore) { best = node; bestScore = score; }
         }
-        if (best != null) { clickNode(best); searching = false; return; }
+        if (best != null) { fingerTap(best); searching = false; return; }
         if (attempt >= 4) {
             searching = false; searchFailed = true;
             toast("ما لقيتش " + target);

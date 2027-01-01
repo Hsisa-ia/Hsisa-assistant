@@ -117,9 +117,22 @@ public class HsisaService extends AccessibilityService {
         return sb.toString().trim();
     }
 
+    private AccessibilityNodeInfo appRoot() {
+        try {
+            for (AccessibilityWindowInfo win : getWindows()) {
+                AccessibilityNodeInfo root = win.getRoot();
+                if (root == null || root.getPackageName() == null) continue;
+                String p = root.getPackageName().toString().toLowerCase();
+                if (p.equals(getPackageName()) || isKeyboardPkg(p)) continue;
+                if (win.getType() == AccessibilityWindowInfo.TYPE_APPLICATION) return root;
+            }
+        } catch (Exception ignored) {}
+        return getRootInActiveWindow();
+    }
+
     private String screenSignature() {
         Set<String> words = new TreeSet<>();
-        collectHeader(getRootInActiveWindow(), words);
+        collectHeader(appRoot(), words);
         return String.join(" ", words);
     }
 
@@ -378,7 +391,7 @@ public class HsisaService extends AccessibilityService {
     }
 
     private String pkg() {
-        AccessibilityNodeInfo r = getRootInActiveWindow();
+        AccessibilityNodeInfo r = appRoot();
         return r == null || r.getPackageName() == null ? "" : r.getPackageName().toString().toLowerCase();
     }
 
@@ -818,15 +831,26 @@ public class HsisaService extends AccessibilityService {
     }
 
     private AccessibilityNodeInfo pickBoundNode(String buttonName, int x, int y) {
-        List<AccessibilityNodeInfo> at = new ArrayList<>();
-        collectAtPoint(getRootInActiveWindow(), x, y, at);
-        AccessibilityNodeInfo smallest = null; long bestArea = Long.MAX_VALUE;
-        for (AccessibilityNodeInfo node : at) {
+        List<AccessibilityNodeInfo> all = new ArrayList<>();
+        collectLabels(appRoot(), all);
+        AccessibilityNodeInfo best = null;
+        long bestScore = Long.MAX_VALUE;
+        for (AccessibilityNodeInfo node : all) {
             Rect r = new Rect(); node.getBoundsInScreen(r);
+            if (r.width() <= 0 || r.height() <= 0) continue;
+            int dx = x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
+            int dy = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+            long dist = (long) dx * dx + (long) dy * dy;
             long area = (long) r.width() * r.height();
-            if (area > 0 && area < bestArea) { bestArea = area; smallest = node; }
+            long score = dist * 1000000L + area;
+            if (score < bestScore) { bestScore = score; best = node; }
         }
-        return smallest;
+        if (best == null) return null;
+        Rect r = new Rect(); best.getBoundsInScreen(r);
+        int dx = x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
+        int dy = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+        if (dx * dx + dy * dy > 400 * 400) return null;
+        return best;
     }
 
     private void collectElements(AccessibilityNodeInfo node, String wanted,
@@ -845,7 +869,7 @@ public class HsisaService extends AccessibilityService {
 
     private String[] neighbours(AccessibilityNodeInfo target) {
         List<AccessibilityNodeInfo> all = new ArrayList<>();
-        collectLabels(getRootInActiveWindow(), all);
+        collectLabels(appRoot(), all);
         Rect t = new Rect(); target.getBoundsInScreen(t);
         String[] res = {"", ""};
         int up = Integer.MIN_VALUE, down = Integer.MAX_VALUE;
@@ -861,7 +885,7 @@ public class HsisaService extends AccessibilityService {
     private AccessibilityNodeInfo findElement(String label, boolean dup,
                                               String above, String below) {
         List<AccessibilityNodeInfo> all = new ArrayList<>();
-        collectElements(getRootInActiveWindow(), norm(label), all);
+        collectElements(appRoot(), norm(label), all);
         if (all.isEmpty()) return null;
         if (!dup && all.size() == 1) return all.get(0);
         AccessibilityNodeInfo best = null; int bestScore = 0; boolean tie = false;
@@ -992,7 +1016,7 @@ public class HsisaService extends AccessibilityService {
         if (node != null && nodeLabel(node).length() >= 2) {
             bound = nodeLabel(node);
             List<AccessibilityNodeInfo> same = new ArrayList<>();
-            collectElements(getRootInActiveWindow(), norm(bound), same);
+            collectElements(appRoot(), norm(bound), same);
             String[] nb = neighbours(node);
             sb.append(name).append("|ELEMENT|").append(usePkg).append(",").append(enc(bound))
                     .append(",").append(fx).append(",").append(fy)
@@ -1076,7 +1100,7 @@ public class HsisaService extends AccessibilityService {
                 for (int i = 0; i < names.length; i++) {
                     final String name = names[i];
                     handler.postDelayed(() -> {
-                        AccessibilityNodeInfo edit = findEmptyEditable(getRootInActiveWindow());
+                        AccessibilityNodeInfo edit = findEmptyEditable(appRoot());
                         if (edit != null) {
                             Bundle args = new Bundle();
                             args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, name);
@@ -1213,7 +1237,7 @@ public class HsisaService extends AccessibilityService {
     }
 
     private boolean clickWords(String... words) {
-        AccessibilityNodeInfo node = findWords(getRootInActiveWindow(), words);
+        AccessibilityNodeInfo node = findWords(appRoot(), words);
         if (node == null) return false;
         while (node != null && !node.isClickable()) node = node.getParent();
         if (node == null) return false;
@@ -1234,7 +1258,7 @@ public class HsisaService extends AccessibilityService {
     }
 
     private boolean clickExact(String... words) {
-        AccessibilityNodeInfo node = findExact(getRootInActiveWindow(), words);
+        AccessibilityNodeInfo node = findExact(appRoot(), words);
         if (node == null) return false;
         while (node != null && !node.isClickable()) node = node.getParent();
         if (node == null) return false;
@@ -1255,7 +1279,7 @@ public class HsisaService extends AccessibilityService {
     }
 
     private void seekMinute(int minute) {
-        AccessibilityNodeInfo bar = findSeek(getRootInActiveWindow());
+        AccessibilityNodeInfo bar = findSeek(appRoot());
         if (bar == null || minute < 0) { toast("ما لقيتش شريط الفيديو"); return; }
         AccessibilityNodeInfo.RangeInfo range = bar.getRangeInfo();
         float max = range == null ? 0 : range.getMax();
@@ -1284,9 +1308,9 @@ public class HsisaService extends AccessibilityService {
     }
 
     private AccessibilityNodeInfo findInput() {
-        AccessibilityNodeInfo edit = findEditable(getRootInActiveWindow());
+        AccessibilityNodeInfo edit = findEditable(appRoot());
         if (edit != null) return edit;
-        return findWords(getRootInActiveWindow(), "رسالة", "message", "اكتب", "type a message");
+        return findWords(appRoot(), "رسالة", "message", "اكتب", "type a message");
     }
 
     private void openKeyboard() {
@@ -1321,7 +1345,7 @@ public class HsisaService extends AccessibilityService {
     }
 
     private void pressEnter() {
-        AccessibilityNodeInfo edit = findEditable(getRootInActiveWindow());
+        AccessibilityNodeInfo edit = findEditable(appRoot());
         if (edit != null && Build.VERSION.SDK_INT >= 30)
             edit.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.getId());
     }
@@ -1332,7 +1356,7 @@ public class HsisaService extends AccessibilityService {
         edit.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
         edit.performAction(AccessibilityNodeInfo.ACTION_CLICK);
         handler.postDelayed(() -> {
-            AccessibilityNodeInfo root = getRootInActiveWindow();
+            AccessibilityNodeInfo root = appRoot();
             AccessibilityNodeInfo e = root == null ? null
                     : root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
             if (e == null) e = findInput();
@@ -1359,7 +1383,7 @@ public class HsisaService extends AccessibilityService {
     }
 
     private void scroll(boolean down) {
-        AccessibilityNodeInfo node = findScrollable(getRootInActiveWindow());
+        AccessibilityNodeInfo node = findScrollable(appRoot());
         if (node != null) node.performAction(down ? AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
                 : AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD);
         else if (down) swipeUp(); else swipeDown();

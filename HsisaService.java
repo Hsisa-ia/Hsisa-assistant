@@ -145,6 +145,22 @@ public class HsisaService extends AccessibilityService {
         return common >= Math.max(1, savedWords.size() / 3);
     }
 
+    private int countTapButtons(boolean allowedOnly) {
+        String saved = getSharedPreferences("hsisa", MODE_PRIVATE).getString("commands", "");
+        Set<String> seen = new HashSet<>();
+        int count = 0;
+        for (String line : saved.split("\n")) {
+            String[] parts = line.split("\\|", 3);
+            if (parts.length < 3 || !parts[1].equals("TAP")) continue;
+            String[] xy = parts[2].split(",");
+            String key = parts[0] + xy[0] + "," + xy[1];
+            if (seen.contains(key)) continue;
+            seen.add(key);
+            if (!allowedOnly || tapAllowedHere(parts[2])) count++;
+        }
+        return count;
+    }
+
     private String customMatch(String n) {
         String saved = getSharedPreferences("hsisa", MODE_PRIVATE).getString("commands", "");
         String stripped = stripFillers(n);
@@ -325,7 +341,18 @@ public class HsisaService extends AccessibilityService {
         return r == null || r.getPackageName() == null ? "" : r.getPackageName().toString().toLowerCase();
     }
 
-    @Override public void onAccessibilityEvent(AccessibilityEvent event) {}
+    private boolean isKeyboardPkg(String p) {
+        return p.contains("inputmethod") || p.contains("gboard")
+                || p.contains("keyboard") || p.contains("swiftkey");
+    }
+
+    @Override public void onAccessibilityEvent(AccessibilityEvent event) {
+        if (placePanel == null) return;
+        String p = pkg();
+        if (p.isEmpty() || isKeyboardPkg(p) || p.equals(getPackageName())) return;
+        placePkg = p;
+        placeSig = screenSignature();
+    }
 
     private String afterWord(String t, String word) {
         int i = norm(t).indexOf(norm(word));
@@ -376,6 +403,8 @@ public class HsisaService extends AccessibilityService {
                 || n.contains("برك") || n.contains("رقم")) && numberIn(n) > 0
                 && !n.contains("حلقه") && !n.contains("فصل") && !n.contains("فويس")) {
             int num = numberIn(n);
+            toast("الأزرار هنا: " + countTapButtons(true)
+                    + " من " + countTapButtons(false));
             if (myButtons.isEmpty()) showMyNumbers();
             handler.postDelayed(() -> clickMyNumber(num), 300);
             return;
@@ -569,7 +598,7 @@ public class HsisaService extends AccessibilityService {
             name.setText("");
             dp.x = w / 2 - 90; dp.y = h / 2 - 90;
             wm.updateViewLayout(dot, dp);
-            toast("تسجل " + placeCount + ": " + n + "، زيد آخر ولا برك ساليت");
+            toast("تسجل " + placeCount + ": " + n + " في " + placePkg);
         });
         done.setOnClickListener(v -> {
             stopPlacing();
@@ -616,11 +645,6 @@ public class HsisaService extends AccessibilityService {
         if (always && sr != null && !naming) { sr.cancel(); restart(200); }
     }
 
-    private boolean isKeyboardPkg(String p) {
-        return p.contains("inputmethod") || p.contains("gboard")
-                || p.contains("keyboard") || p.contains("swiftkey");
-    }
-
     private void saveTapButton(String name, float fx, float fy) {
         SharedPreferences sp = getSharedPreferences("hsisa", MODE_PRIVATE);
         String old = sp.getString("commands", "");
@@ -633,6 +657,7 @@ public class HsisaService extends AccessibilityService {
             usePkg = nowPkg;
             useSig = screenSignature();
         }
+        placePkg = usePkg;
         String sig = Base64.encodeToString(
                 useSig.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
         StringBuilder sb = new StringBuilder(old);

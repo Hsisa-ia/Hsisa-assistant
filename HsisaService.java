@@ -66,6 +66,9 @@ public class HsisaService extends AccessibilityService {
     }
 
     private boolean musicPlaying() {
+        String p = pkg();
+        if (!(p.contains("musically") || p.contains("tiktok") || p.contains("spotify")
+                || p.contains("lark") || p.contains("music"))) return false;
         AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
         return am != null && am.isMusicActive();
     }
@@ -701,8 +704,9 @@ public class HsisaService extends AccessibilityService {
     }
 
     private void typeSearch(String q) {
-        clickWords("search", "بحث", "search apps");
-        handler.postDelayed(() -> { type(q); handler.postDelayed(this::pressEnter, 700); }, 800);
+        if (pkg().contains("youtube")) tapAt(0.08f, 0.055f);
+        else clickWords("search", "بحث", "search apps");
+        handler.postDelayed(() -> { type(q); handler.postDelayed(this::pressEnter, 1200); }, 1200);
     }
 
     private void pressEnter() {

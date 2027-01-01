@@ -1490,28 +1490,31 @@ public class HsisaService extends AccessibilityService {
             return false;
         }
     }
-    private boolean loadWhisper() {
+        private boolean loadWhisper() {
         if (whisper != null) return true;
         if (!modelDownloaded()) return false;
         try {
-            OfflineWhisperModelConfig w = OfflineWhisperModelConfig.builder()
-                    .setEncoder(new File(modelDir(), MODEL_FILES[0]).getAbsolutePath())
-                    .setDecoder(new File(modelDir(), MODEL_FILES[1]).getAbsolutePath())
-                    .setLanguage("ar").setTask("transcribe").build();
-            OfflineModelConfig model = OfflineModelConfig.builder()
-                    .setWhisper(w)
-                    .setTokens(new File(modelDir(), MODEL_FILES[2]).getAbsolutePath())
-                    .setNumThreads(4).setDebug(false).build();
-            OfflineRecognizerConfig config = OfflineRecognizerConfig.builder()
-                    .setOfflineModelConfig(model).setDecodingMethod("greedy_search").build();
-            whisper = new OfflineRecognizer(config);
+            OfflineWhisperModelConfig w = new OfflineWhisperModelConfig();
+            w.setEncoder(new File(modelDir(), MODEL_FILES[0]).getAbsolutePath());
+            w.setDecoder(new File(modelDir(), MODEL_FILES[1]).getAbsolutePath());
+            w.setLanguage("ar");
+            w.setTask("transcribe");
+            OfflineModelConfig model = new OfflineModelConfig();
+            model.setWhisper(w);
+            model.setTokens(new File(modelDir(), MODEL_FILES[2]).getAbsolutePath());
+            model.setNumThreads(4);
+            model.setDebug(false);
+            OfflineRecognizerConfig config = new OfflineRecognizerConfig();
+            config.setModelConfig(model);
+            config.setDecodingMethod("greedy_search");
+            whisper = new OfflineRecognizer(null, config);
             return true;
         } catch (Throwable e) {
             whisper = null;
             uiToast("ما قدرش يشعل Whisper: " + e.getMessage());
             return false;
         }
-    }
+        }
     private void startWhisper() {
         if (whisperReady) { startRecording(); return; }
         if (whisperBusy) return;

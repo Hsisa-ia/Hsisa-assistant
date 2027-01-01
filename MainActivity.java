@@ -1,125 +1,204 @@
 package ma.hsisa.assistant;
 
-import android.Manifest;
 import android.app.Activity;
-import android.content.Intent;
-import android.content.SharedPreferences;
+import android.content.*;
+import android.content.pm.*;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
-import android.provider.Settings;
-import android.view.View;
+import android.view.*;
 import android.widget.*;
+import java.util.*;
 
 public class MainActivity extends Activity {
-    private LinearLayout list;
-    private final String[] labels = {"حل تطبيق", "قلب فيوتيوب على", "قلب فغوغل على", "كتب", "هبط", "طلع", "رجع", "خرج"};
-    private final String[] types = {"OPEN", "YOUTUBE", "GOOGLE", "TYPE", "DOWN", "UP", "BACK", "HOME"};
+    private LinearLayout root;
+    private String chosenApp = "";
+    private float tapX = 0.5f, tapY = 0.5f;
+    private TextView dot;
+    private FrameLayout phone;
 
-    @Override
-    protected void onCreate(Bundle state) {
-        super.onCreate(state);
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
         ScrollView scroll = new ScrollView(this);
-        LinearLayout l = new LinearLayout(this);
-        l.setOrientation(LinearLayout.VERTICAL);
-        l.setPadding(48, 96, 48, 48);
-        l.setFitsSystemWindows(true);
-        scroll.addView(l);
-
-        TextView help = new TextView(this);
-        help.setTextSize(18);
-        help.setText("1. عطي صلاحية الميكرو\n2. شعل Hsisa فـ Accessibility\n3. ضغط على 🎤 وقول أمر، ولا:\n"
-                + "رقم، سير عند جوج، فتح الكلافي، صيفط، ساليت");
-        l.addView(help);
-        add(l, "صلاحية الميكرو", v -> requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 1));
-        add(l, "Accessibility", v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
-
-        EditText box = new EditText(this);
-        box.setHint("جرب أمر بالكتابة");
-        l.addView(box);
-        add(l, "نفذ", v -> {
-            if (HsisaService.instance == null) toast("شعل Accessibility أولا");
-            else HsisaService.instance.run(box.getText().toString());
-        });
-
-        TextView title = new TextView(this);
-        title.setTextSize(20);
-        title.setText("\nالأوامر ديالي");
-        l.addView(title);
-
-        EditText phrase = new EditText(this);
-        phrase.setHint("الجملة لي غادي تقولها، بحال: سير ليوتيوب");
-        l.addView(phrase);
-
-        Spinner action = new Spinner(this);
-        action.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, labels));
-        l.addView(action);
-
-        EditText arg = new EditText(this);
-        arg.setHint("شنو بالضبط؟ بحال: يوتيوب، ولا كورة، خليه خاوي إلا ما خاصوش");
-        l.addView(arg);
-
-        add(l, "زيد هاد الأمر", v -> {
-            String p = phrase.getText().toString().trim();
-            if (p.isEmpty()) { toast("كتب الجملة أولا"); return; }
-            String line = p + "|" + types[action.getSelectedItemPosition()] + "|" + arg.getText().toString().trim();
-            SharedPreferences sp = getSharedPreferences("hsisa", MODE_PRIVATE);
-            String old = sp.getString("commands", "");
-            sp.edit().putString("commands", old.isEmpty() ? line : old + "\n" + line).apply();
-            phrase.setText(""); arg.setText("");
-            toast("تزاد: " + p);
-            refresh();
-        });
-
-        list = new LinearLayout(this);
-        list.setOrientation(LinearLayout.VERTICAL);
-        l.addView(list);
-        refresh();
+        root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(40, 50, 40, 50);
+        scroll.addView(root);
         setContentView(scroll);
+        home();
     }
 
-    private void refresh() {
-        list.removeAllViews();
+    private TextView title(String s) {
+        TextView t = new TextView(this);
+        t.setText(s); t.setTextSize(28); t.setTextColor(Color.BLACK);
+        t.setPadding(0, 10, 0, 30);
+        return t;
+    }
+
+    private Button bigButton(String s) {
+        Button btn = new Button(this);
+        btn.setText(s); btn.setTextSize(20);
+        btn.setPadding(20, 35, 20, 35);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, 12, 0, 12);
+        btn.setLayoutParams(lp);
+        return btn;
+    }
+
+    private void home() {
+        root.removeAllViews();
+        root.addView(title("Hsisa"));
+        TextView info = new TextView(this);
+        info.setText("صاوب أزرار ديالك، سميهم، وقول سميتهم بصوتك");
+        info.setTextSize(17); info.setPadding(0, 0, 0, 25);
+        root.addView(info);
+
+        Button apps = bigButton("📱  التطبيقات");
+        apps.setOnClickListener(v -> showApps());
+        root.addView(apps);
+
+        Button mine = bigButton("⭐  الأزرار ديالي");
+        mine.setOnClickListener(v -> showMine());
+        root.addView(mine);
+    }
+
+    private void showApps() {
+        root.removeAllViews();
+        root.addView(title("ختار التطبيق"));
+        Button back = bigButton("رجع");
+        back.setOnClickListener(v -> home());
+        root.addView(back);
+
+        Intent main = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        List<ResolveInfo> list = getPackageManager().queryIntentActivities(main, 0);
+        Collections.sort(list, (a, b) -> a.loadLabel(getPackageManager()).toString()
+                .compareToIgnoreCase(b.loadLabel(getPackageManager()).toString()));
+
+        for (ResolveInfo info : list) {
+            String label = info.loadLabel(getPackageManager()).toString();
+            Button btn = new Button(this);
+            btn.setText(label); btn.setTextSize(18);
+            btn.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            btn.setPadding(30, 28, 30, 28);
+            try {
+                android.graphics.drawable.Drawable icon = info.loadIcon(getPackageManager());
+                icon.setBounds(0, 0, 90, 90);
+                btn.setCompoundDrawables(icon, null, null, null);
+                btn.setCompoundDrawablePadding(25);
+            } catch (Exception ignored) {}
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.setMargins(0, 6, 0, 6);
+            btn.setLayoutParams(lp);
+            btn.setOnClickListener(v -> { chosenApp = label; addButtonScreen(); });
+            root.addView(btn);
+        }
+    }
+
+    private void addButtonScreen() {
+        root.removeAllViews();
+        root.addView(title("زر جديد في " + chosenApp));
+
+        TextView hint = new TextView(this);
+        hint.setText("برك في الشاشة على البلاصة لي بغيتي الزر يكون فيها");
+        hint.setTextSize(16); hint.setPadding(0, 0, 0, 20);
+        root.addView(hint);
+
+        phone = new FrameLayout(this);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Color.rgb(230, 230, 230));
+        bg.setCornerRadius(40); bg.setStroke(5, Color.GRAY);
+        phone.setBackground(bg);
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 1100);
+        phone.setLayoutParams(plp);
+
+        dot = new TextView(this);
+        dot.setText("●"); dot.setTextColor(Color.RED); dot.setTextSize(34);
+        dot.setGravity(Gravity.CENTER);
+        phone.addView(dot, new FrameLayout.LayoutParams(110, 110));
+        phone.post(this::placeDot);
+
+        phone.setOnTouchListener((v, e) -> {
+            if (e.getAction() == MotionEvent.ACTION_DOWN || e.getAction() == MotionEvent.ACTION_MOVE) {
+                tapX = Math.max(0f, Math.min(1f, e.getX() / v.getWidth()));
+                tapY = Math.max(0f, Math.min(1f, e.getY() / v.getHeight()));
+                placeDot();
+            }
+            return true;
+        });
+        root.addView(phone);
+
+        EditText name = new EditText(this);
+        name.setHint("سمية الزر، مثلا apple video");
+        name.setTextSize(19); name.setPadding(25, 35, 25, 35);
+        root.addView(name);
+
+        Button save = bigButton("سجل الزر");
+        save.setOnClickListener(v -> {
+            String n = name.getText().toString().trim();
+            if (n.isEmpty()) { toast("كتب السمية أولا"); return; }
+            saveButton(n);
+            toast("تسجل: " + n);
+            showMine();
+        });
+        root.addView(save);
+
+        Button back = bigButton("رجع");
+        back.setOnClickListener(v -> showApps());
+        root.addView(back);
+    }
+
+    private void placeDot() {
+        if (phone.getWidth() == 0) return;
+        dot.setX(tapX * phone.getWidth() - 55);
+        dot.setY(tapY * phone.getHeight() - 55);
+    }
+
+    private void saveButton(String name) {
+        SharedPreferences sp = getSharedPreferences("hsisa", MODE_PRIVATE);
+        String old = sp.getString("commands", "");
+        String value = tapX + "," + tapY;
+        StringBuilder sb = new StringBuilder(old);
+        if (!old.isEmpty() && !old.endsWith("\n")) sb.append("\n");
+        sb.append(name).append("|TAP|").append(value).append("\n");
+        sb.append("دير ").append(name).append("|TAP|").append(value).append("\n");
+        sb.append("صوني ").append(name).append("|TAP|").append(value).append("\n");
+        sb.append("برك على ").append(name).append("|TAP|").append(value).append("\n");
+        sp.edit().putString("commands", sb.toString()).apply();
+    }
+
+    private void showMine() {
+        root.removeAllViews();
+        root.addView(title("الأزرار ديالي"));
         String saved = getSharedPreferences("hsisa", MODE_PRIVATE).getString("commands", "");
-        if (saved.isEmpty()) {
-            TextView t = new TextView(this);
-            t.setText("ما عندك حتى أمر مسجل دابا");
-            list.addView(t);
-            return;
-        }
+        Set<String> seen = new HashSet<>();
+        boolean any = false;
         for (String line : saved.split("\n")) {
-            String[] parts = line.split("\\|", 3);
-            if (parts.length < 3) continue;
-            LinearLayout row = new LinearLayout(this);
+            String[] p = line.split("\\|", 3);
+            if (p.length < 3 || !p[1].equals("TAP")) continue;
+            String base = p[0].replace("دير ", "").replace("صوني ", "").replace("برك على ", "");
+            if (!seen.add(base)) continue;
+            any = true;
             TextView t = new TextView(this);
-            t.setText(parts[0] + "  ←  " + labelOf(parts[1]) + " " + parts[2]);
-            t.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-            row.addView(t);
-            Button del = new Button(this);
-            del.setText("مسح");
-            del.setOnClickListener(v -> {
-                StringBuilder keep = new StringBuilder();
-                for (String x : getSharedPreferences("hsisa", MODE_PRIVATE)
-                        .getString("commands", "").split("\n"))
-                    if (!x.equals(line)) keep.append(keep.length() > 0 ? "\n" : "").append(x);
-                getSharedPreferences("hsisa", MODE_PRIVATE).edit()
-                        .putString("commands", keep.toString()).apply();
-                refresh();
-            });
-            row.addView(del);
-            list.addView(row);
+            t.setText("⭐  " + base);
+            t.setTextSize(20); t.setPadding(20, 25, 20, 25);
+            root.addView(t);
         }
-    }
-
-    private String labelOf(String type) {
-        for (int i = 0; i < types.length; i++) if (types[i].equals(type)) return labels[i];
-        return type;
+        if (!any) {
+            TextView t = new TextView(this);
+            t.setText("ما عندك حتى زر دابا");
+            t.setTextSize(18);
+            root.addView(t);
+        }
+        Button add = bigButton("زيد زر");
+        add.setOnClickListener(v -> showApps());
+        root.addView(add);
+        Button back = bigButton("رجع");
+        back.setOnClickListener(v -> home());
+        root.addView(back);
     }
 
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
-
-    private void add(LinearLayout l, String text, View.OnClickListener click) {
-        Button b = new Button(this);
-        b.setText(text);
-        b.setOnClickListener(click);
-        l.addView(b);
-    }
 }

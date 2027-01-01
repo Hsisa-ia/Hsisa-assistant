@@ -183,22 +183,40 @@ public class HsisaService extends AccessibilityService {
         return bestLine;
     }
 
+    private List<String> splitSteps(String text) {
+        String t = " " + text.trim() + " ";
+        String[] raw = t.split("\\s+ومن بعد\\s+|\\s+من بعد\\s+|\\s+ثم\\s+|\\s+عاد\\s+|\\s+و\\s+"
+                + "|\\s+(?=(دخل|ادخل|فتح|سير|مشي|برك|صوني|رجع|خرج)\\s)");
+        List<String> steps = new ArrayList<>();
+        for (String part : raw) {
+            String p = part.trim();
+            if (p.isEmpty()) continue;
+            String n = norm(p);
+            if (numberIn(n) > 0 && !n.contains("دخل") && !n.contains("برك")
+                    && !n.contains("رقم") && !n.contains("حلقه") && !n.contains("فصل"))
+                p = "دخل عند " + p;
+            steps.add(p);
+        }
+        return steps;
+    }
+
     private boolean isCompleteCommand(String text) {
+        for (String step : splitSteps(text))
+            if (isCompleteOne(step)) return true;
+        return false;
+    }
+
+    private boolean isCompleteOne(String text) {
         String n = norm(text);
         if (n.contains("رجع") || n.contains("خرج") || n.contains("حيدهم")) return true;
         if (customMatch(n) != null) return true;
         if (n.contains("حيد الارقام") || n.contains("مسح الارقام")) return true;
-        if (n.contains("ارقام") || n.contains("رسائل") || n.contains("ريلز")) return true;
+        if (n.contains("ارقام") || n.contains("رسائل") || n.contains("ريلز")
+                || n.contains("فيديو")) return true;
         if (n.equals("طلع") || n.equals("نزل") || n.equals("رقم") || n.equals("هبط")) return true;
         if ((n.contains("دخل") || n.contains("برك")) && numberIn(n) > 0) return true;
         return appInSentence(n) != null && (n.contains("دخل") || n.contains("سير")
                 || n.contains("مشي") || n.contains("فتح") || n.contains("حل"));
-    }
-
-    private boolean isStrongPartial(String text) {
-        String n = norm(text);
-        if (n.equals("رجع") || n.equals("خرج") || n.contains("حيدهم")) return true;
-        return customMatch(n) != null && n.split(" ").length >= 2;
     }
 
     private void createRecognizer() {
@@ -209,27 +227,20 @@ public class HsisaService extends AccessibilityService {
                     ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                     if (r != null && !r.isEmpty()) {
                         String best = r.get(0);
-                        for (String alt : r) if (isCompleteCommand(alt)) { best = alt; break; }
+                        int bestScore = -1;
+                        for (String alt : r) {
+                            int score = 0;
+                            for (String step : splitSteps(alt))
+                                if (isCompleteOne(step)) score += 10;
+                            score += Math.min(alt.length(), 9);
+                            if (score > bestScore) { bestScore = score; best = alt; }
+                        }
                         toast(best); run(best);
                     }
                 }
                 restart(50);
             }
-            public void onPartialResults(Bundle b) {
-                if (executed || naming) return;
-                ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-                if (r == null || r.isEmpty()) return;
-                for (String alt : r) {
-                    if (isStrongPartial(alt)) {
-                        executed = true;
-                        toast(alt);
-                        run(alt);
-                        if (sr != null) sr.cancel();
-                        restart(300);
-                        return;
-                    }
-                }
-            }
+            public void onPartialResults(Bundle b) {}
             public void onError(int e) {
                 if (e == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS)
                     toast("عطي صلاحية الميكرو لـ Hsisa");
@@ -258,9 +269,9 @@ public class HsisaService extends AccessibilityService {
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar-MA");
         i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5);
-        i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
-        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1100L);
-        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1100L);
+        i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false);
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 900L);
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 900L);
         i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 500L);
         muteBeep(true);
         try { sr.startListening(i); } catch (Exception e) { restart(300); }
@@ -271,7 +282,7 @@ public class HsisaService extends AccessibilityService {
                 sr.cancel();
                 restart(100);
             }
-        }, 9000);
+        }, 12000);
     }
 
     private void restart(long d) {
@@ -365,6 +376,21 @@ public class HsisaService extends AccessibilityService {
     }
 
     public void run(String text) {
+        if (text == null) return;
+        List<String> steps = splitSteps(text);
+        if (steps.size() <= 1) { runOne(text); return; }
+        long delay = 0;
+        for (String step : steps) {
+            final String s = step;
+            handler.postDelayed(() -> runOne(s), delay);
+            String n = norm(step);
+            if (appInSentence(n) != null && numberIn(n) < 0) delay += 3000;
+            else if (n.contains("صيفط") || n.contains("كتب")) delay += 3000;
+            else delay += 1500;
+        }
+    }
+
+    private void runOne(String text) {
         if (text == null) return;
         String t = text.trim(), n = norm(t);
 
@@ -468,7 +494,8 @@ public class HsisaService extends AccessibilityService {
         if (n.contains("فصل") && numberIn(n) > 0) { clickWords(String.valueOf(numberIn(n))); return; }
 
         String app = appInSentence(n);
-        if (app != null) { openApp(app); return; }
+        if (app != null && (n.contains("دخل") || n.contains("فتح") || n.contains("سير")
+                || n.contains("مشي") || n.contains("حل"))) { openApp(app); return; }
 
         if (n.contains("فيديو")) {
             if (!clickWords("watch", "videos", "video", "فيديو", "مشاهدة", "reels")) goReels();
@@ -821,7 +848,7 @@ public class HsisaService extends AccessibilityService {
             {"ZArchiver", "زد ارشيفر", "زارشيفر", "zarchiver"},
             {"Snaptube", "سناب تيوب", "سنابتيوب", "snaptube"},
             {"Shazam", "شازام", "shazam"},
-            {"Via", "فيا", "via"},
+            {"Via", "فيا براوزر", "via browser"},
             {"Oxide", "اوكسيد", "اكسيد", "oxide"},
             {"Shareit", "شير ات", "شيريت", "shareit"},
             {"Lark Player", "لارك بلاير", "لارك", "lark player"},
@@ -836,7 +863,8 @@ public class HsisaService extends AccessibilityService {
         for (String[] app : appTable()) {
             for (int i = 1; i < app.length; i++) {
                 String v = clean(app[i]);
-                if (v.length() >= 3 && cleanSentence.contains(v) && v.length() > bestLen) {
+                if (v.length() < 4) continue;
+                if (cleanSentence.contains(v) && v.length() > bestLen) {
                     best = app[0]; bestLen = v.length();
                 }
             }

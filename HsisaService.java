@@ -26,6 +26,8 @@ public class HsisaService extends AccessibilityService {
     private boolean always = false, autoTikTok = false, forceOnce = false, executed = false;
     private boolean numbersShown = false;
     private boolean naming = false;
+    private boolean searching = false, searchFailed = false;
+    private int runToken = 0;
     private int listenToken = 0;
     private int placeCount = 0;
     private String placePkg = "", placeSig = "";
@@ -147,9 +149,15 @@ public class HsisaService extends AccessibilityService {
     }
 
     private boolean tapAllowedHere(String value) {
-        String[] parts = value.split(",");
-        if (parts.length < 3 || parts[2].isEmpty()) return true;
-        return sameAppFamily(parts[2], pkg());
+        String[] p = value.split(",");
+        if (p.length < 3 || p[2].isEmpty()) return true;
+        if (!sameAppFamily(p[2], pkg())) return false;
+        if (p.length < 4 || p[3].isEmpty()) return true;
+        String[] words = dec(p[3]).split(" ");
+        Set<String> now = new HashSet<>(Arrays.asList(screenSignature().split(" ")));
+        int hit = 0;
+        for (String w : words) if (now.contains(w)) hit++;
+        return hit >= words.length * 0.6;
     }
 
     private int countTapButtons(boolean allowedOnly) {
@@ -171,30 +179,31 @@ public class HsisaService extends AccessibilityService {
     private String customMatch(String n) {
         String saved = getSharedPreferences("hsisa", MODE_PRIVATE).getString("commands", "");
         String stripped = stripFillers(n);
-        String cleanSentence = clean(n);
-        String cleanStripped = clean(stripped);
-        int spokenNumber = numberIn(n);
-        String bestLine = null; double bestScore = 0.59;
+        String sentence = clean(n);
+        String shortName = clean(stripped);
+        String noType = clean(stripped.replaceFirst("^(سيرفر|فويس) ", ""));
+        int num = numberIn(n);
+        String bestLine = null; double bestScore = 0.59; boolean bestIsElement = false;
         for (String line : saved.split("\n")) {
             String[] parts = line.split("\\|", 3);
             if (parts.length < 3) continue;
+            boolean isElement = parts[1].equals("ELEMENT");
+            boolean isButton = isElement || parts[1].equals("TAP");
             if (parts[1].equals("TAP") && !tapAllowedHere(parts[2])) continue;
-            if (parts[1].equals("ELEMENT")) {
-                String[] ep = parts[2].split(",", 2);
-                if (ep.length < 1 || !sameAppFamily(ep[0], pkg())) continue;
-            }
-            String name = stripFillers(norm(parts[0]));
-            String cleanName = clean(name);
-            if (cleanName.isEmpty()) continue;
+            if (isElement && !sameAppFamily(parts[2].split(",", 2)[0], pkg())) continue;
+            String name = clean(stripFillers(norm(parts[0])));
+            if (name.isEmpty()) continue;
             double score;
-            if (spokenNumber > 0 && cleanName.equals(String.valueOf(spokenNumber))) score = 1.0;
-            else if (spokenNumber > 0 && cleanName.endsWith(String.valueOf(spokenNumber))
-                    && cleanStripped.length() > 1
-                    && cleanName.startsWith(cleanStripped.replaceAll("[0-9]", ""))) score = 1.0;
-            else if (cleanStripped.equals(cleanName)) score = 1.0;
-            else if (cleanSentence.contains(cleanName)) score = 0.95;
-            else score = similarity(cleanName, cleanStripped);
-            if (score >= bestScore) { bestScore = score; bestLine = line; }
+            if (name.equals(shortName) || name.equals(sentence) || name.equals(noType)) score = 1.0;
+            else if (num > 0 && name.equals(String.valueOf(num))) score = 1.0;
+            else if (num > 0 && name.endsWith(String.valueOf(num)) && shortName.length() > 1
+                    && name.startsWith(shortName.replaceAll("[0-9]", ""))) score = 1.0;
+            else if (isButton) continue;
+            else if (sentence.contains(name)) score = 0.95;
+            else score = similarity(name, shortName);
+            if (score > bestScore || (score == bestScore && isElement && !bestIsElement)) {
+                bestScore = score; bestLine = line; bestIsElement = isElement;
+            }
         }
         return bestLine;
     }
@@ -307,7 +316,6 @@ public class HsisaService extends AccessibilityService {
         if (!always || naming) return;
         handler.removeCallbacks(listenRunnable);
         handler.postDelayed(listenRunnable, d);
-        if (autoTikTok) handler.postDelayed(this::autoSwipe, 15000);
     }
 
     private void startNameListening(EditText nameField, Button saveButton) {
@@ -395,17 +403,24 @@ public class HsisaService extends AccessibilityService {
 
     public void run(String text) {
         if (text == null) return;
-        List<String> steps = splitSteps(text);
-        if (steps.size() <= 1) { runOne(text); return; }
-        long delay = 0;
-        for (String step : steps) {
-            final String s = step;
-            handler.postDelayed(() -> runOne(s), delay);
-            String n = norm(step);
-            if (appInSentence(n) != null && numberIn(n) < 0) delay += 3000;
-            else if (n.contains("صيفط") || n.contains("كتب")) delay += 3000;
-            else delay += 1500;
-        }
+        if (searching && !isCompleteCommand(text)) return;
+        searching = false; searchFailed = false;
+        runStep(splitSteps(text), 0, ++runToken);
+    }
+
+    private void runStep(List<String> steps, int i, int token) {
+        if (token != runToken || i >= steps.size()) return;
+        String n = norm(steps.get(i));
+        runOne(steps.get(i));
+        long delay = (appInSentence(n) != null || n.contains("صيفط") || n.contains("كتب"))
+                ? 3000 : 1500;
+        handler.postDelayed(() -> waitStep(steps, i + 1, token), delay);
+    }
+
+    private void waitStep(List<String> steps, int i, int token) {
+        if (token != runToken) return;
+        if (searching) { handler.postDelayed(() -> waitStep(steps, i, token), 500); return; }
+        if (!searchFailed) runStep(steps, i, token);
     }
 
     private void runOne(String text) {
@@ -448,12 +463,15 @@ public class HsisaService extends AccessibilityService {
         if (runCustom(n)) return;
 
         if (n.contains("سيرفر")) {
-            toast("صاوب السيرفرات من Hsisa: سيرفرات ديسكورد");
+            searchFailed = true;
+            toast("ما عنديش هاد السيرفر، سجلو بسميتو");
             return;
         }
         if (n.contains("فويس")) {
-            if (!clickWords("voice", "صوتي", "voice channel"))
-                toast("صاوب الفويسات من Hsisa: فويسات 1-25");
+            if (!clickWords("voice", "صوتي", "voice channel")) {
+                searchFailed = true;
+                toast("ما عنديش هاد الفويس، سجلو بسميتو");
+            }
             return;
         }
 
@@ -617,7 +635,7 @@ public class HsisaService extends AccessibilityService {
         panel.setBackground(pbg);
 
         TextView hint = new TextView(this);
-        hint.setText("جر النقطة فوق الحاجة، سميها بسميتها");
+        hint.setText("جر النقطة فوق السمية بضبط، سميها بسميتها");
         hint.setTextColor(Color.WHITE); hint.setTextSize(16);
         panel.addView(hint);
 
@@ -789,17 +807,54 @@ public class HsisaService extends AccessibilityService {
         return desc;
     }
 
-    private AccessibilityNodeInfo nodeAtPoint(AccessibilityNodeInfo node, int x, int y,
-                                              AccessibilityNodeInfo[] best, long[] bestArea) {
-        if (node == null) return null;
+    private void collectAtPoint(AccessibilityNodeInfo node, int x, int y,
+                                List<AccessibilityNodeInfo> out) {
+        if (node == null) return;
         Rect r = new Rect(); node.getBoundsInScreen(r);
-        if (node.isVisibleToUser() && r.contains(x, y) && nodeLabel(node).length() >= 2) {
-            long area = (long) r.width() * r.height();
-            if (area > 0 && area < bestArea[0]) { bestArea[0] = area; best[0] = node; }
-        }
+        if (node.isVisibleToUser() && r.contains(x, y) && nodeLabel(node).length() >= 2)
+            out.add(node);
         for (int i = 0; i < node.getChildCount(); i++)
-            nodeAtPoint(node.getChild(i), x, y, best, bestArea);
-        return best[0];
+            collectAtPoint(node.getChild(i), x, y, out);
+    }
+
+    private void collectNearPoint(AccessibilityNodeInfo node, int x, int y,
+                                  List<AccessibilityNodeInfo> out) {
+        if (node == null) return;
+        Rect r = new Rect(); node.getBoundsInScreen(r);
+        int pad = 160;
+        if (node.isVisibleToUser() && nodeLabel(node).length() >= 2
+                && x >= r.left - pad && x <= r.right + pad
+                && y >= r.top - pad && y <= r.bottom + pad)
+            out.add(node);
+        for (int i = 0; i < node.getChildCount(); i++)
+            collectNearPoint(node.getChild(i), x, y, out);
+    }
+
+    private AccessibilityNodeInfo pickBoundNode(String buttonName, int x, int y) {
+        List<AccessibilityNodeInfo> near = new ArrayList<>();
+        collectNearPoint(getRootInActiveWindow(), x, y, near);
+        String wanted = clean(buttonName);
+        AccessibilityNodeInfo bestMatch = null;
+        double bestScore = 0.55;
+        for (AccessibilityNodeInfo node : near) {
+            String label = clean(nodeLabel(node));
+            if (label.isEmpty()) continue;
+            double score;
+            if (label.equals(wanted)) score = 1.0;
+            else if (label.contains(wanted) || wanted.contains(label)) score = 0.9;
+            else score = similarity(label, wanted);
+            if (score > bestScore) { bestScore = score; bestMatch = node; }
+        }
+        if (bestMatch != null) return bestMatch;
+        List<AccessibilityNodeInfo> at = new ArrayList<>();
+        collectAtPoint(getRootInActiveWindow(), x, y, at);
+        AccessibilityNodeInfo smallest = null; long bestArea = Long.MAX_VALUE;
+        for (AccessibilityNodeInfo node : at) {
+            Rect r = new Rect(); node.getBoundsInScreen(r);
+            long area = (long) r.width() * r.height();
+            if (area > 0 && area < bestArea) { bestArea = area; smallest = node; }
+        }
+        return smallest;
     }
 
     private void collectElements(AccessibilityNodeInfo node, String wanted,
@@ -810,62 +865,88 @@ public class HsisaService extends AccessibilityService {
             collectElements(node.getChild(i), wanted, out);
     }
 
-    private AccessibilityNodeInfo findElement(String label, float fx, float fy, int index) {
+    private void collectLabels(AccessibilityNodeInfo node, List<AccessibilityNodeInfo> out) {
+        if (node == null) return;
+        if (node.isVisibleToUser() && nodeLabel(node).length() >= 2) out.add(node);
+        for (int i = 0; i < node.getChildCount(); i++) collectLabels(node.getChild(i), out);
+    }
+
+    private String[] neighbours(AccessibilityNodeInfo target) {
+        List<AccessibilityNodeInfo> all = new ArrayList<>();
+        collectLabels(getRootInActiveWindow(), all);
+        Rect t = new Rect(); target.getBoundsInScreen(t);
+        String[] res = {"", ""};
+        int up = Integer.MIN_VALUE, down = Integer.MAX_VALUE;
+        for (AccessibilityNodeInfo node : all) {
+            Rect r = new Rect(); node.getBoundsInScreen(r);
+            if (r.left >= t.right || r.right <= t.left) continue;
+            if (r.bottom <= t.top && r.bottom > up) { up = r.bottom; res[0] = norm(nodeLabel(node)); }
+            if (r.top >= t.bottom && r.top < down) { down = r.top; res[1] = norm(nodeLabel(node)); }
+        }
+        return res;
+    }
+
+    private AccessibilityNodeInfo findElement(String label, boolean dup,
+                                              String above, String below) {
         List<AccessibilityNodeInfo> all = new ArrayList<>();
         collectElements(getRootInActiveWindow(), norm(label), all);
         if (all.isEmpty()) return null;
-        all.sort((a, b) -> {
-            Rect ra = new Rect(), rb = new Rect();
-            a.getBoundsInScreen(ra); b.getBoundsInScreen(rb);
-            int byTop = Integer.compare(ra.top, rb.top);
-            return byTop != 0 ? byTop : Integer.compare(ra.left, rb.left);
-        });
-        if (index >= 0 && index < all.size()) return all.get(index);
-        Point size = realSize();
-        int tx = (int) (size.x * fx), ty = (int) (size.y * fy);
-        AccessibilityNodeInfo best = null; long bestDist = Long.MAX_VALUE;
+        if (!dup && all.size() == 1) return all.get(0);
+        AccessibilityNodeInfo best = null; int bestScore = 0; boolean tie = false;
         for (AccessibilityNodeInfo node : all) {
-            Rect r = new Rect(); node.getBoundsInScreen(r);
-            long dx = r.centerX() - tx, dy = r.centerY() - ty;
-            long dist = dx * dx + dy * dy;
-            if (dist < bestDist) { bestDist = dist; best = node; }
+            String[] nb = neighbours(node);
+            int score = (!above.isEmpty() && above.equals(nb[0]) ? 1 : 0)
+                    + (!below.isEmpty() && below.equals(nb[1]) ? 1 : 0);
+            if (score > bestScore) { best = node; bestScore = score; tie = false; }
+            else if (score == bestScore && score > 0) tie = true;
         }
-        return best;
+        return tie ? null : best;
+    }
+
+    private String enc(String s) {
+        return s.isEmpty() ? "-"
+                : Base64.encodeToString(s.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
+    }
+
+    private String dec(String s) {
+        if (s.equals("-")) return "";
+        try { return new String(Base64.decode(s, Base64.NO_WRAP), StandardCharsets.UTF_8); }
+        catch (Exception e) { return ""; }
     }
 
     private AccessibilityNodeInfo elementFromValue(String value) {
-        String[] ep = value.split(",");
-        if (ep.length < 2) return null;
-        String label;
-        try {
-            label = new String(Base64.decode(ep[1], Base64.NO_WRAP), StandardCharsets.UTF_8);
-        } catch (Exception e) { return null; }
-        float fx = ep.length > 2 ? Float.parseFloat(ep[2]) : 0.5f;
-        float fy = ep.length > 3 ? Float.parseFloat(ep[3]) : 0.5f;
-        int index = ep.length > 4 ? Integer.parseInt(ep[4]) : -1;
-        return findElement(label, fx, fy, index);
+        String[] p = value.split(",");
+        if (p.length < 2) return null;
+        boolean isNew = p.length >= 7;
+        return findElement(dec(p[1]), isNew && p[4].equals("1"),
+                isNew ? dec(p[5]) : "", isNew ? dec(p[6]) : "");
     }
 
-    private void searchElement(String name, String value, int attempt) {
+    private void searchElement(String name, String value) {
+        searching = true;
+        search(name, value, 0, runToken);
+    }
+
+    private void search(String name, String value, int attempt, int token) {
+        if (token != runToken) return;
         AccessibilityNodeInfo node = elementFromValue(value);
         if (node != null) {
             Rect r = new Rect(); node.getBoundsInScreen(r);
-            toast(name);
             tap(r.centerX(), r.centerY());
+            searching = false;
             return;
         }
-        if (attempt >= 10) {
+        if (attempt >= 26 || !sameAppFamily(value.split(",")[0], pkg())) {
+            searching = false; searchFailed = true;
             toast("ما لقيتش " + name);
             return;
         }
         if (attempt == 0) toast("كنقلب على " + name);
-        Point size = realSize();
-        if (attempt < 7) {
-            swipe(size.x / 2, (int) (size.y * 0.75f), size.x / 2, (int) (size.y * 0.35f));
-        } else {
-            swipe(size.x / 2, (int) (size.y * 0.35f), size.x / 2, (int) (size.y * 0.75f));
-        }
-        handler.postDelayed(() -> searchElement(name, value, attempt + 1), 800);
+        Point s = realSize();
+        float from = attempt < 8 ? 0.35f : 0.70f;
+        float to = attempt < 8 ? 0.70f : 0.35f;
+        swipe(s.x / 2, (int) (s.y * from), s.x / 2, (int) (s.y * to));
+        handler.postDelayed(() -> search(name, value, attempt + 1, token), 900);
     }
 
     private void scanElements() {
@@ -916,54 +997,41 @@ public class HsisaService extends AccessibilityService {
 
     private String saveTapButton(String name, float fx, float fy) {
         SharedPreferences sp = getSharedPreferences("hsisa", MODE_PRIVATE);
-        String old = sp.getString("commands", "");
-        String nowPkg = pkg();
-        String usePkg, useSig;
-        if (nowPkg.isEmpty() || isKeyboardPkg(nowPkg) || nowPkg.equals(getPackageName())) {
-            usePkg = placePkg;
-            useSig = placeSig;
-        } else {
-            usePkg = nowPkg;
-            useSig = screenSignature();
-        }
+        String now = pkg();
+        boolean usable = !(now.isEmpty() || isKeyboardPkg(now) || now.equals(getPackageName()));
+        String usePkg = usable ? now : placePkg;
+        String useSig = usable ? screenSignature() : placeSig;
         placePkg = usePkg;
-        Point size = realSize();
-        AccessibilityNodeInfo[] best = new AccessibilityNodeInfo[1];
-        long[] bestArea = new long[]{Long.MAX_VALUE};
-        nodeAtPoint(getRootInActiveWindow(),
-                (int) (size.x * fx), (int) (size.y * fy), best, bestArea);
-        StringBuilder sb = new StringBuilder(old);
-        if (!old.isEmpty() && !old.endsWith("\n")) sb.append("\n");
-        String bound;
-        if (best[0] != null && nodeLabel(best[0]).length() >= 2) {
-            bound = nodeLabel(best[0]);
-            List<AccessibilityNodeInfo> all = new ArrayList<>();
-            collectElements(getRootInActiveWindow(), norm(bound), all);
-            all.sort((a, b) -> {
-                Rect ra = new Rect(), rb = new Rect();
-                a.getBoundsInScreen(ra); b.getBoundsInScreen(rb);
-                int byTop = Integer.compare(ra.top, rb.top);
-                return byTop != 0 ? byTop : Integer.compare(ra.left, rb.left);
-            });
-            int index = 0;
-            Rect br = new Rect(); best[0].getBoundsInScreen(br);
-            for (int i = 0; i < all.size(); i++) {
-                Rect r = new Rect(); all.get(i).getBoundsInScreen(r);
-                if (r.equals(br)) { index = i; break; }
+        StringBuilder sb = new StringBuilder();
+        for (String line : sp.getString("commands", "").split("\n")) {
+            if (line.trim().isEmpty()) continue;
+            String[] l = line.split("\\|", 3);
+            if (l.length == 3 && clean(l[0]).equals(clean(name))) {
+                String[] v = l[2].split(",");
+                String old = l[1].equals("ELEMENT") ? v[0]
+                        : l[1].equals("TAP") && v.length > 2 ? v[2] : null;
+                if (old == null || sameAppFamily(old, usePkg)) continue;
             }
-            if (all.size() > 1) bound = bound + " رقم " + (index + 1);
-            String enc = Base64.encodeToString(
-                    nodeLabel(best[0]).getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
-            sb.append(name).append("|ELEMENT|").append(usePkg)
-                    .append(",").append(enc)
+            sb.append(line).append("\n");
+        }
+        Point size = realSize();
+        AccessibilityNodeInfo node = pickBoundNode(name, (int) (size.x * fx), (int) (size.y * fy));
+        String bound = "البلاصة";
+        if (node != null && nodeLabel(node).length() >= 2) {
+            bound = nodeLabel(node);
+            List<AccessibilityNodeInfo> same = new ArrayList<>();
+            collectElements(getRootInActiveWindow(), norm(bound), same);
+            String[] nb = neighbours(node);
+            sb.append(name).append("|ELEMENT|").append(usePkg).append(",").append(enc(bound))
                     .append(",").append(fx).append(",").append(fy)
-                    .append(",").append(index).append("\n");
+                    .append(",").append(same.size() > 1 ? "1" : "0")
+                    .append(",").append(enc(nb[0])).append(",").append(enc(nb[1])).append("\n");
         } else {
-            bound = "البلاصة";
-            String sig = Base64.encodeToString(
-                    useSig.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
             sb.append(name).append("|TAP|").append(fx).append(",").append(fy)
-                    .append(",").append(usePkg).append(",").append(sig).append("\n");
+                    .append(",").append(usePkg).append(",")
+                    .append(Base64.encodeToString(
+                            useSig.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP))
+                    .append("\n");
         }
         sp.edit().putString("commands", sb.toString()).apply();
         return bound;
@@ -1161,7 +1229,7 @@ public class HsisaService extends AccessibilityService {
             case "BACK": performGlobalAction(GLOBAL_ACTION_BACK); break;
             case "HOME": performGlobalAction(GLOBAL_ACTION_HOME); break;
             case "ELEMENT":
-                searchElement(parts[0], parts[2], 0);
+                searchElement(parts[0], parts[2]);
                 break;
             case "TAP":
                 String[] xy = parts[2].split(",");

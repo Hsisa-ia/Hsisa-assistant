@@ -62,7 +62,7 @@ public class HsisaService extends AccessibilityService {
             toast(pendingText);
             run(pendingText);
             if (sr != null) sr.cancel();
-            handler.postDelayed(this::listenOnce, 150);
+            this.handler.postDelayed(this::listenOnce, 150);
         }
     };
     private final List<String> placeQueue = new ArrayList<>();

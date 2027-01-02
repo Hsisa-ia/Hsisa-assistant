@@ -61,6 +61,8 @@ public class HsisaService extends AccessibilityService {
             executed = true;
             toast(pendingText);
             run(pendingText);
+            if (sr != null) sr.cancel();
+            handler.postDelayed(this::listenOnce, 150);
         }
     };
     private final List<String> placeQueue = new ArrayList<>();
@@ -157,10 +159,16 @@ public class HsisaService extends AccessibilityService {
         return getRootInActiveWindow();
     }
 
+    private String sigCache = "";
+    private long sigTime = 0;
+
     private String screenSignature() {
+        if (SystemClock.uptimeMillis() - sigTime < 500) return sigCache;
         Set<String> words = new TreeSet<>();
         collectHeader(appRoot(), words);
-        return String.join(" ", words);
+        sigTime = SystemClock.uptimeMillis();
+        sigCache = String.join(" ", words);
+        return sigCache;
     }
 
     private void collectHeader(AccessibilityNodeInfo node, Set<String> words) {
@@ -330,8 +338,16 @@ public class HsisaService extends AccessibilityService {
                 }
                 restart(50);
             }
-            public void onPartialResults(Bundle b) {}
+            public void onPartialResults(Bundle b) {
+                if (executed || naming) return;
+                ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                if (r == null || r.isEmpty() || r.get(0).equals(pendingText)) return;
+                pendingText = r.get(0);
+                handler.removeCallbacks(pendingRun);
+                if (isCompleteCommand(pendingText)) handler.postDelayed(pendingRun, 800);
+            }
             public void onError(int e) {
+                handler.removeCallbacks(pendingRun);
                 if (e == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS)
                     toast("عطي صلاحية الميكرو لـ Hsisa");
                 restart(50);
@@ -359,10 +375,19 @@ public class HsisaService extends AccessibilityService {
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar-MA");
         i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5);
-        i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false);
+        i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
         i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L);
         i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L);
         i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 500L);
+        // السميات المسجلة باش يسمعهم مزيان (Android 13+)
+        LinkedHashSet<String> names = new LinkedHashSet<>();
+        for (String line : getSharedPreferences("hsisa", MODE_PRIVATE)
+                .getString("commands", "").split("\n")) {
+            String name = line.split("\\|", 2)[0].trim();
+            if (!name.isEmpty()) names.add(name);
+        }
+        Collections.addAll(names, "دخل", "دخل عند", "ومن بعد", "برك على", "صوني", "رجع", "هبط شوية", "طلع شوية");
+        i.putStringArrayListExtra("android.speech.extra.BIASING_STRINGS", new ArrayList<>(names));
         muteBeep(true);
         try { sr.startListening(i); } catch (Exception e) { restart(300); }
         handler.postDelayed(() -> muteBeep(false), 400);
@@ -476,15 +501,20 @@ public class HsisaService extends AccessibilityService {
         runStep(splitSteps(text), 0, ++runToken);
     }
 
+    private int stepTries = 0;
+
     private void runStep(List<String> steps, int i, int token) {
         if (token != runToken || i >= steps.size()) return;
         String n = norm(steps.get(i));
+        if (i > 0 && stepTries < 12 && n.contains("عند") && numberIn(n) < 0
+                && appInSentence(n) == null && customMatch(n) == null) {
+            stepTries++; // التطبيق مازال كيتحل
+            handler.postDelayed(() -> runStep(steps, i, token), 400);
+            return;
+        }
+        stepTries = 0;
         runOne(steps.get(i));
-        long delay = appInSentence(n) != null ? 3000
-                : (n.contains("رسائل") || n.contains("ميساج")) ? 1800
-                : (n.contains("دخل") || n.contains("برك")) ? 1500
-                : 900;
-        handler.postDelayed(() -> waitStep(steps, i + 1, token), delay);
+        handler.postDelayed(() -> waitStep(steps, i + 1, token), 400);
     }
 
     private void waitStep(List<String> steps, int i, int token) {
@@ -703,7 +733,8 @@ public class HsisaService extends AccessibilityService {
         WindowManager.LayoutParams dp = new WindowManager.LayoutParams(180, 180,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT);
         dp.gravity = Gravity.TOP | Gravity.START;
         dp.x = w / 2 - 90; dp.y = h / 2 - 90;
@@ -864,6 +895,13 @@ public class HsisaService extends AccessibilityService {
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL, PixelFormat.TRANSLUCENT);
         pp.gravity = Gravity.BOTTOM;
         pp.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE;
+        Button move = new Button(this);
+        move.setText("⬆⬇ بدل بلاصة اللوحة"); move.setTextSize(16);
+        panel.addView(move, 0);
+        move.setOnClickListener(v -> {
+            pp.gravity = pp.gravity == Gravity.BOTTOM ? Gravity.TOP : Gravity.BOTTOM;
+            wm.updateViewLayout(panel, pp);
+        });
         placePanel = panel;
         wm.addView(panel, pp);
     }
@@ -1106,7 +1144,7 @@ public class HsisaService extends AccessibilityService {
 
     private void searchElement(String name, String value) {
         searching = true;
-        search(name, value, 0, runToken);
+        search(name, value, -3, runToken);
     }
 
     private void search(String name, String value, int attempt, int token) {
@@ -1115,6 +1153,10 @@ public class HsisaService extends AccessibilityService {
         if (node != null) {
             clickNode(node);
             searching = false;
+            return;
+        }
+        if (attempt < 0) {
+            handler.postDelayed(() -> search(name, value, attempt + 1, token), 400);
             return;
         }
         if (attempt >= 26 || !sameAppFamily(value.split(",")[0], pkg())) {
